@@ -789,7 +789,6 @@ internal data class QualitySwitchFailureDialogState(
 )
 
 internal enum class InitialQualityUnavailableReason {
-    DATA_SAVER,
     LOGIN_REQUIRED,
     VIP_REQUIRED,
     SERVER_DOWNGRADED
@@ -800,11 +799,7 @@ internal fun resolveInitialQualityUnavailableReason(
     actualQualityId: Int,
     isLoggedIn: Boolean,
     isVip: Boolean,
-    dataSaverLimited: Boolean
 ): InitialQualityUnavailableReason? {
-    if (dataSaverLimited && requestedQualityId > 32) {
-        return InitialQualityUnavailableReason.DATA_SAVER
-    }
     if (requestedQualityId < 80 || actualQualityId >= requestedQualityId) {
         return null
     }
@@ -822,11 +817,8 @@ internal fun resolveInitialQualityWarningTarget(
     isLoggedIn: Boolean,
     isVip: Boolean,
     resolvedTargetQuality: Int? = null,
-    dataSaverLimited: Boolean = false
 ): Int {
-    if (!dataSaverLimited) {
-        resolvedTargetQuality?.takeIf { it > 0 }?.let { return it }
-    }
+    resolvedTargetQuality?.takeIf { it > 0 }?.let { return it }
     if (requestedQualityId < 127) return requestedQualityId
     return when {
         isVip -> 120
@@ -872,8 +864,6 @@ internal fun resolveQualitySwitchFailureMessage(
 ): String {
     initialUnavailableReason?.let { reason ->
         return when (reason) {
-            InitialQualityUnavailableReason.DATA_SAVER ->
-                "$requestedQualityLabel 已被省流量模式限制为 480P。关闭省流量模式或切换到不受限网络后会重新请求高画质。"
             InitialQualityUnavailableReason.LOGIN_REQUIRED ->
                 "$requestedQualityLabel 需要有效登录 Cookie，当前取流接口没有通过登录鉴权，所以服务端只返回了低画质。"
             InitialQualityUnavailableReason.VIP_REQUIRED ->
@@ -3155,28 +3145,7 @@ class VideoPlaybackViewModel : ViewModel() {
             Logger.w("VideoReturnTrace", "show Loading.Initial for ${playbackRequest.bvid}")
             _uiState.value = VideoPlaybackUiState.Loading.Initial
             
-                val isLoggedIn = com.android.purebilibili.data.repository.VideoRepository.isPlaybackLoggedIn()
-                var storedQualityForWarning = 64
-                var autoHighestQualityEnabledForLoad = false
-                val defaultQuality = appContext?.let { context ->
-                    val storedQuality = NetworkUtils.getDefaultQualityId(context)
-                    val autoHighestEnabled = com.android.purebilibili.core.store.SettingsManager
-                        .getAutoHighestQualitySync(context)
-                    storedQualityForWarning = storedQuality
-                    autoHighestQualityEnabledForLoad = autoHighestEnabled
-                    val effectiveVip = VideoRepository.refreshVipStatusForPreferredQualityIfNeeded(
-                        isLoggedIn = isLoggedIn,
-                        cachedIsVip = com.android.purebilibili.data.repository.VideoRepository.isPlaybackVip(),
-                        storedQuality = storedQuality,
-                        autoHighestEnabled = autoHighestEnabled
-                    )
-                    com.android.purebilibili.core.util.resolvePlaybackDefaultQualityId(
-                        storedQuality = storedQuality,
-                        autoHighestEnabled = autoHighestEnabled,
-                        isLoggedIn = isLoggedIn,
-                        isVip = effectiveVip
-                    )
-                } ?: 64
+                val defaultQuality = VideoRepository.highestPlaybackQuality()
                 //  [新增] 获取音频/视频偏好
                 val audioQualityPreference = appContext?.let { context ->
                     resolveRequestedAudioQuality(
@@ -3224,31 +3193,9 @@ class VideoPlaybackViewModel : ViewModel() {
                     "⏯️ AutoPlay Decision: arg=${playbackRequest.autoPlay}, setting=${shouldAutoPlay}, Final=$shouldAutoPlay, codec=$videoCodecPreference, blocked=$sessionBlockedCodecs"
                 )
             
-            // 📉 [省流量] 省流量模式逻辑：
-            // - ALWAYS: 任何网络都限制 480P
-            // - MOBILE_ONLY: 仅移动数据时限制 480P（WiFi不受限）
-            val isOnMobileNetwork = appContext?.let { NetworkUtils.isMobileData(it) } ?: false
-            val dataSaverMode = appContext?.let { 
-                com.android.purebilibili.core.store.SettingsManager.getDataSaverModeSync(it) 
-            } ?: com.android.purebilibili.core.store.SettingsManager.DataSaverMode.MOBILE_ONLY
-            
-            //  判断是否应该限制画质
-            val shouldLimitQuality = when (dataSaverMode) {
-                com.android.purebilibili.core.store.SettingsManager.DataSaverMode.OFF -> false
-                com.android.purebilibili.core.store.SettingsManager.DataSaverMode.ALWAYS -> true  // 任何网络都限制
-                com.android.purebilibili.core.store.SettingsManager.DataSaverMode.MOBILE_ONLY -> isOnMobileNetwork  // 仅移动数据
-            }
-            
-            var finalQuality = defaultQuality
-            val dataSaverLimitedQuality = shouldLimitQuality && finalQuality > 32
-            if (dataSaverLimitedQuality) {
-                finalQuality = 32
-                com.android.purebilibili.core.util.Logger.d("VideoPlaybackViewModel", "📉 省流量模式(${dataSaverMode.label}): 限制画质为480P")
-            }
-            
             try {
                 val loadConfig = PlaybackLoadConfig(
-                    defaultQuality = finalQuality,
+                    defaultQuality = defaultQuality,
                     audioQualityPreference = audioQualityPreference,
                     videoCodecPreference = videoCodecPreference,
                     videoSecondCodecPreference = videoSecondCodecPreference,
@@ -3387,31 +3334,23 @@ class VideoPlaybackViewModel : ViewModel() {
                             cid = result.info.cid,
                             audioLang = result.curAudioLang,
                             playableDashVideoIds = initialDashVideoIds,
-                            isAutoHighestQuality = autoHighestQualityEnabledForLoad,
+                            isAutoHighestQuality = true,
                             isVip = result.isVip,
-                            isMobileData = isOnMobileNetwork,
                             hasAccessToken = hasToken,
                             initialQuality = result.quality
                         )
 
-                        val requestedQualityForWarning = if (autoHighestQualityEnabledForLoad) {
-                            defaultQuality
-                        } else {
-                            storedQualityForWarning
-                        }
                         val initialQualityWarningTarget = resolveInitialQualityWarningTarget(
-                            requestedQualityId = requestedQualityForWarning,
+                            requestedQualityId = defaultQuality,
                             isLoggedIn = result.isLoggedIn,
                             isVip = result.isVip,
                             resolvedTargetQuality = result.resolvedTargetQuality,
-                            dataSaverLimited = dataSaverLimitedQuality
                         )
                         val initialQualityUnavailableReason = resolveInitialQualityUnavailableReason(
                             requestedQualityId = initialQualityWarningTarget,
                             actualQualityId = result.quality,
                             isLoggedIn = result.isLoggedIn,
                             isVip = result.isVip,
-                            dataSaverLimited = dataSaverLimitedQuality
                         )
                         if (initialQualityUnavailableReason != null) {
                             showQualitySwitchFailureDialog(
@@ -3528,7 +3467,6 @@ class VideoPlaybackViewModel : ViewModel() {
         playableDashVideoIds: List<Int>,
         isAutoHighestQuality: Boolean,
         isVip: Boolean,
-        isMobileData: Boolean,
         hasAccessToken: Boolean,
         initialQuality: Int
     ) {
@@ -3540,7 +3478,6 @@ class VideoPlaybackViewModel : ViewModel() {
                 isInitialRequest = true,
                 isAutoHighestQuality = isAutoHighestQuality,
                 isVip = isVip,
-                isMobileData = isMobileData,
                 hasAccessToken = hasAccessToken,
                 currentPlayableDashVideoIds = playableDashVideoIds,
                 userHasExplicitQualitySelection = hasExplicitQualitySelectionForPlayback(
@@ -3652,6 +3589,11 @@ class VideoPlaybackViewModel : ViewModel() {
         val wasPlaying = exoPlayer?.isPlaying ?: false
 
         val dash = hdrData.dash
+        val currentPixels = current.cachedDashVideos.filter { it.id == current.currentQuality }
+            .maxOfOrNull { it.width.toLong() * it.height } ?: 0L
+        val hdrPixels = dash?.video.orEmpty().filter { it.id == 125 }
+            .maxOfOrNull { it.width.toLong() * it.height } ?: 0L
+        if (current.currentQuality >= 125 || hdrPixels < currentPixels) return
         if (dash == null || dash.video.isEmpty()) {
             Logger.d(
                 "PlayerVM",
@@ -3933,26 +3875,7 @@ class VideoPlaybackViewModel : ViewModel() {
                     }
                     
                     // 获取默认画质
-                    val isLoggedIn = com.android.purebilibili.data.repository.VideoRepository.isPlaybackLoggedIn()
-                    val defaultQuality = appContext?.let { context ->
-                        val storedQuality = com.android.purebilibili.core.util.NetworkUtils
-                            .getDefaultQualityId(context)
-                        val autoHighestEnabled = com.android.purebilibili.core.store.SettingsManager
-                            .getAutoHighestQualitySync(context)
-                        val effectiveVip = com.android.purebilibili.data.repository.VideoRepository
-                            .refreshVipStatusForPreferredQualityIfNeeded(
-                                isLoggedIn = isLoggedIn,
-                                cachedIsVip = com.android.purebilibili.data.repository.VideoRepository.isPlaybackVip(),
-                                storedQuality = storedQuality,
-                                autoHighestEnabled = autoHighestEnabled
-                            )
-                        com.android.purebilibili.core.util.resolvePlaybackDefaultQualityId(
-                            storedQuality = storedQuality,
-                            autoHighestEnabled = autoHighestEnabled,
-                            isLoggedIn = isLoggedIn,
-                            isVip = effectiveVip
-                        )
-                    } ?: 64
+                    val defaultQuality = VideoRepository.highestPlaybackQuality()
                     
                     // 预加载 PlayUrl（会自动缓存到 PlayUrlCache）
                     com.android.purebilibili.data.repository.VideoRepository.getPlayUrlData(
@@ -6971,17 +6894,14 @@ class VideoPlaybackViewModel : ViewModel() {
         val context = appContext ?: return
         val isHdrSupported = com.android.purebilibili.core.util.MediaUtils.isHdrSupported(context)
         val isDolbySupported = com.android.purebilibili.core.util.MediaUtils.isDolbyVisionSupported(context)
-        val storedQuality = NetworkUtils.getDefaultQualityId(context)
-        val autoHighest = com.android.purebilibili.core.store.SettingsManager.getAutoHighestQualitySync(context)
-        val preferredQuality = if (autoHighest || storedQuality >= 127) {
-            playbackUseCase.resolveAutoHighestTargetQuality(
-                acceptQualities = current.qualityIds,
-                isLoggedIn = current.isLoggedIn,
-                isVip = current.isVip,
-                isHdrSupported = isHdrSupported,
-                isDolbyVisionSupported = isDolbySupported
-            )
-        } else storedQuality
+        val preferredQuality = playbackUseCase.resolveAutoHighestTargetQuality(
+            acceptQualities = current.qualityIds,
+            isLoggedIn = current.isLoggedIn,
+            isVip = current.isVip,
+            isHdrSupported = isHdrSupported,
+            isDolbyVisionSupported = isDolbySupported,
+            tracks = current.cachedDashVideos
+        )
         val explicitQuality = explicitQualitySelections[playbackKey]?.takeIf { it > 0 }
         val permittedQualities = current.qualityIds.filter { quality ->
             qualityManager.checkQualityPermission(
@@ -6998,7 +6918,6 @@ class VideoPlaybackViewModel : ViewModel() {
             preferredQuality = preferredQuality,
             availableQualities = permittedQualities,
             explicitlySelectedQuality = explicitQuality,
-            dataSaverActive = com.android.purebilibili.core.store.SettingsManager.isDataSaverActive(context)
         )
         val target = upgrades.firstOrNull() ?: return
         Logger.d("PlayerVM", "PLAY_DIAG fullscreen_quality current=${current.currentQuality} candidates=$upgrades")

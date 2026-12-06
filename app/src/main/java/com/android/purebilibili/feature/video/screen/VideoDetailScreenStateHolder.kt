@@ -1093,9 +1093,9 @@ internal fun VideoDetailScreenStateHolder(
         }
     }
     val fullscreenQualitySubject = (uiState as? VideoPlaybackUiState.Success)?.qualityPlaybackKey()
-    // 每次进全屏针对当前分 P / 音轨补选一次，必要时等正在进行的切换完成。
+    // 首播和转屏都补齐服务端声明但首个响应未下发的高清轨道。
     LaunchedEffect(isVisible, isFullscreenMode, fullscreenQualitySubject) {
-        if (isVisible && isFullscreenMode && fullscreenQualitySubject != null) {
+        if (isVisible && fullscreenQualitySubject != null) {
             viewModel.applyFullscreenQualityPreference(fullscreenQualitySubject)
         }
     }

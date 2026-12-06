@@ -53,7 +53,6 @@ import com.android.purebilibili.core.store.player.PlayerSettingsStore
 import com.android.purebilibili.core.store.normalizeAppIconKey
 import com.android.purebilibili.core.util.FormatUtils
 import com.android.purebilibili.core.util.MediaUtils
-import com.android.purebilibili.core.util.NetworkUtils
 import com.android.purebilibili.data.repository.VideoRepository
 import com.android.purebilibili.data.repository.resolveVideoPlaybackAuthState
 import kotlinx.coroutines.CoroutineScope
@@ -2235,21 +2234,7 @@ class MiniPlayerManager private constructor(private val context: Context) :
         backgroundSkipJob?.cancel()
         backgroundSkipJob = scope.launch {
             backgroundPlaybackUseCase.attachPlayer(currentPlayer)
-            val isLoggedIn = VideoRepository.isPlaybackLoggedIn()
-            val storedQuality = NetworkUtils.getDefaultQualityId(context)
-            val autoHighestEnabled = SettingsManager.getAutoHighestQualitySync(context)
-            val effectiveVip = VideoRepository.refreshVipStatusForPreferredQualityIfNeeded(
-                isLoggedIn = isLoggedIn,
-                cachedIsVip = VideoRepository.isPlaybackVip(),
-                storedQuality = storedQuality,
-                autoHighestEnabled = autoHighestEnabled
-            )
-            val defaultQuality = com.android.purebilibili.core.util.resolvePlaybackDefaultQualityId(
-                storedQuality = storedQuality,
-                autoHighestEnabled = autoHighestEnabled,
-                isLoggedIn = isLoggedIn,
-                isVip = effectiveVip
-            )
+            val defaultQuality = VideoRepository.highestPlaybackQuality()
             val audioQualityPreference = PlayerSettingsStore.getCachedLastSelectedAudioQuality(context)
             val videoCodecPreference = SettingsManager.getVideoCodecSync(context)
             val videoSecondCodecPreference = SettingsManager.getVideoSecondCodecSync(context)

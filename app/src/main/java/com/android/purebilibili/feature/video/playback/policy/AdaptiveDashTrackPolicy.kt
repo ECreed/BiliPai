@@ -81,7 +81,14 @@ fun buildAdaptiveDashTrackSet(
     val candidateVideos = when (mode) {
         PlaybackQualityMode.AUTO -> {
             val capped = supportedVideos.filter { it.id <= autoQualityCap }
-            if (capped.isNotEmpty()) capped else supportedVideos
+            val available = capped.ifEmpty { supportedVideos }
+            // Keep Media3 from silently switching to a lower resolution on a slow connection.
+            listOfNotNull(available.maxWithOrNull(
+                compareBy<DashVideo> { it.width.toLong() * it.height }
+                    .thenBy { it.id }
+                    .thenBy { scoreCodecPreference(it.codecs, preferredCodec, secondaryCodec) }
+                    .thenBy { it.bandwidth }
+            ))
         }
         is PlaybackQualityMode.LOCKED -> supportedVideos.filter { it.id == mode.qualityId }
     }

@@ -33,10 +33,10 @@ class FullscreenQualityPolicyTest {
     }
 
     @Test
-    fun fullscreenDoesNotForceUnavailableQualityOrOverrideDataSaver() {
+    fun fullscreenChooses4kWithoutANetworkCap() {
         assertEquals(emptyList(), resolveFullscreenQualityUpgrades(80, 125, listOf(80, 64)))
         assertEquals(emptyList(), resolveFullscreenQualityUpgrades(116, 116, listOf(116, 80)))
-        assertEquals(emptyList(), resolveFullscreenQualityUpgrades(80, 125, listOf(125, 80), dataSaverActive = true))
+        assertEquals(listOf(120, 112, 80, 64), resolveFullscreenQualityUpgrades(32, 127, listOf(120, 112, 80, 64, 32, 16)))
     }
 
     @Test

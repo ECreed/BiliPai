@@ -74,19 +74,9 @@ internal fun resolveInitialStartQuality(
     isLogin: Boolean,
     isVip: Boolean,
     auto1080pEnabled: Boolean,
-    /**
-     * Cellular / constrained network: prefer a slightly lower first hop so the first
-     * frame arrives sooner; Wi‑Fi keeps the premium first request.
-     */
-    preferFastStartOnMobile: Boolean = false
 ): Int {
     return when {
-        // VIP auto-highest must request HDR-capable qn first on Wi‑Fi; bilibili often
-        // omits 125 tracks when the first playurl call only asks for 4K (120).
-        // On mobile, start at 1080P+ for faster TTFF; UI can still switch up later.
-        isAutoHighestQuality && isVip && preferFastStartOnMobile -> 112
-        isAutoHighestQuality && isVip -> 125
-        isAutoHighestQuality && isLogin && preferFastStartOnMobile -> 64
+        isAutoHighestQuality && isVip -> 127
         isAutoHighestQuality && isLogin -> 80
         isAutoHighestQuality -> 64
         targetQuality != null -> targetQuality
@@ -375,21 +365,12 @@ internal fun isExactRequestedQualitySelected(
  * Determines whether a non-blocking HDR auto-upgrade should be scheduled after
  * an INITIAL SDR fast-start playback.
  *
- * All conditions must be met:
- * 1. This is an INITIAL (first-load) request
- * 2. User has auto-highest quality enabled
- * 3. User is VIP (premium account)
- * 4. Not on mobile data (Wi-Fi only)
- * 5. Valid access_token available
- * 6. Current DASH does not already include HDR track 125
- * 7. User hasn't made an explicit quality selection
- * 8. Upgrade hasn't already been attempted for this playback session
+ * The same upgrade is eligible on cellular and Wi-Fi.
  */
 internal fun shouldScheduleHdrAutoUpgrade(
     isInitialRequest: Boolean,
     isAutoHighestQuality: Boolean,
     isVip: Boolean,
-    isMobileData: Boolean,
     hasAccessToken: Boolean,
     currentPlayableDashVideoIds: List<Int>,
     userHasExplicitQualitySelection: Boolean,
@@ -398,9 +379,8 @@ internal fun shouldScheduleHdrAutoUpgrade(
     return isInitialRequest &&
         isAutoHighestQuality &&
         isVip &&
-        !isMobileData &&
         hasAccessToken &&
-        125 !in currentPlayableDashVideoIds &&
+        currentPlayableDashVideoIds.none { it >= 125 } &&
         !userHasExplicitQualitySelection &&
         !upgradeAlreadyAttempted
 }

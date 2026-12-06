@@ -218,7 +218,7 @@ fun Dash.getBestVideo(
     // - 优先匹配用户偏好且设备如果支持
     // - 其次降级：AV1 -> HEVC -> AVC
     // - 不支持的格式降权
-    // - 同等可用性/编码偏好时，选择更低 bandwidth 的轨，避免同为 1080P 时吃到高码率源
+    // 同一编码和档位优先选择高码率。
     
     val selected = targetVideos.sortedWith(
         compareByDescending<DashVideo> { video ->
@@ -229,7 +229,7 @@ fun Dash.getBestVideo(
                 isHevcSupported = isHevcSupported,
                 isAv1Supported = isAv1Supported
             )
-        }.thenBy { video -> normalizedSelectionBandwidth(video.bandwidth) }
+        }.thenByDescending { it.bandwidth }
     ).firstOrNull()
     
     com.android.purebilibili.core.util.Logger.d(
@@ -277,10 +277,6 @@ private fun videoPlaybackSelectionScore(
     else if (isAvc) score += 1
 
     return score
-}
-
-private fun normalizedSelectionBandwidth(bandwidth: Int): Int {
-    return if (bandwidth > 0) bandwidth else Int.MAX_VALUE
 }
 
 //  扩展函数：获取最佳音频流

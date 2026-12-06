@@ -527,9 +527,7 @@ fun AppNavigation(
         }
         val backgroundColor = MaterialTheme.colorScheme.background
         val isLightBackground = remember(backgroundColor) { backgroundColor.luminance() > 0.5f }
-        val isDataSaverActiveForGlobalWallpaper = remember(context) {
-            SettingsManager.isDataSaverActive(context)
-        }
+        val isDataSaverActiveForGlobalWallpaper = false
         val renderGlobalHomeWallpaperBackdrop = shouldRenderGlobalHomeWallpaperBackdrop(
             effectScope = effectiveHomeSettings.homeWallpaperEffectScope,
             currentRoute = currentRoute,

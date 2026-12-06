@@ -280,7 +280,7 @@ fun PlaybackSettingsContent(
                     fun codecDescription(codec: String): String = when (codec) {
                         "avc1" -> "兼容设备最多，其他编码无法播放时优先尝试"
                         "hev1" -> "画质与流量更平衡，多数新设备推荐"
-                        "av01" -> "更节省流量，但需要较新的设备支持"
+                        "av01" -> "支持 AV1 的设备可用"
                         else -> "未知"
                     }
                     AppPreferenceGroup {
@@ -811,38 +811,22 @@ fun PlaybackSettingsContent(
             //  网络与画质
             item {
                 Box(modifier = Modifier.entrance()) {
-                    AppPreferenceSectionTitle("网络与画质")
+                    AppPreferenceSectionTitle("网络与画质 · 始终使用最高可播放画质")
                 }
             }
             item {
                 Box(modifier = Modifier.entrance()) {
                     val scope = rememberCoroutineScope()
-                    val wifiQuality by com.android.purebilibili.core.store.SettingsManager
-                        .getWifiQuality(context).collectAsStateWithLifecycle(initialValue = 80)
-                    val mobileQuality by com.android.purebilibili.core.store.SettingsManager
-                        .getMobileQuality(context).collectAsStateWithLifecycle(initialValue = 64)
                     val defaultAudioQuality by PlayerSettingsStore
                         .getDefaultAudioQuality(context)
                         .collectAsStateWithLifecycle(
                             initialValue = DEFAULT_AUDIO_QUALITY_FOLLOW_LAST
                         )
-                    val autoHighestQualityEnabled by com.android.purebilibili.core.store.SettingsManager
-                        .getAutoHighestQuality(context).collectAsStateWithLifecycle(initialValue = false)
                     val directedTrafficEnabled by com.android.purebilibili.core.store.SettingsManager
                         .getBiliDirectedTrafficEnabled(context).collectAsStateWithLifecycle(initialValue = false)
-                    val isLoggedIn = com.android.purebilibili.data.repository.VideoRepository.isPlaybackLoggedIn()
-                    val isVip = com.android.purebilibili.data.repository.VideoRepository.isPlaybackVip()
-
-                    val qualityOptions = resolveDefaultPlaybackQualityOptions()
                     val audioQualityOptions = resolveDefaultAudioQualityOptions()
                     val normalizedDefaultAudioQuality =
                         normalizeDefaultAudioQualityOption(defaultAudioQuality)
-
-                    fun getQualityLabel(id: Int): String = resolveSelectionLabel(
-                        options = qualityOptions,
-                        selectedValue = id,
-                        fallbackLabel = "720P"
-                    )
 
                     fun getAudioQualityLabel(id: Int): String = resolveSelectionLabel(
                         options = audioQualityOptions,
@@ -871,89 +855,6 @@ fun PlaybackSettingsContent(
 
                         AppPreferenceDivider()
 
-	                        AppSwitchPreference(
-	                            icon = rememberSettingsSemanticIcon(SettingsIconRole.AUTO_HIGHEST_QUALITY),
-                            title = "自动最高画质",
-                            subtitle = if (autoHighestQualityEnabled) {
-                                "每个视频都会自动选择当前账号和设备可播放的最高画质"
-                            } else {
-                                "关闭后按下方的无线网络和移动网络默认画质播放"
-                            },
-                            checked = autoHighestQualityEnabled,
-                            onCheckedChange = {
-                                scope.launch {
-                                    com.android.purebilibili.core.store.SettingsManager
-                                        .setAutoHighestQuality(context, it)
-                                }
-                            },
-                            iconTint = iOSOrange
-                        )
-
-                        AppPreferenceDivider()
-
-                        SettingsSingleChoicePreference(
-                            title = "无线网络默认画质：${getQualityLabel(wifiQuality)}",
-                            subtitle = if (autoHighestQualityEnabled) {
-                                "已被自动最高画质覆盖；仅作为关闭自动最高后的无线网络偏好保留"
-                            } else {
-                                resolveDefaultQualitySubtitle(
-                                    rawQuality = wifiQuality,
-                                    fallbackSubtitle = "仅无线网络环境生效",
-                                    isLoggedIn = isLoggedIn,
-                                    isVip = isVip
-                                )
-                            },
-                            options = qualityOptions,
-                            selectedValue = wifiQuality,
-                            enabled = !autoHighestQualityEnabled,
-                            onSelectionChange = { qualityId ->
-                                scope.launch {
-                                    com.android.purebilibili.core.store.SettingsManager
-                                        .setWifiQuality(context, qualityId)
-                                }
-                            }
-                        )
-
-                        AppPreferenceDivider()
-
-                        // 📉 读取省流量模式，用于显示提示
-                        val dataSaverModeForHint by com.android.purebilibili.core.store.SettingsManager
-                            .getDataSaverMode(context).collectAsStateWithLifecycle(initialValue = com.android.purebilibili.core.store.SettingsManager.DataSaverMode.MOBILE_ONLY
-                            )
-                        val isDataSaverActive = dataSaverModeForHint != com.android.purebilibili.core.store.SettingsManager.DataSaverMode.OFF
-                        val effectiveQuality = resolveEffectiveMobileQuality(
-                            rawMobileQuality = mobileQuality,
-                            isDataSaverActive = isDataSaverActive
-                        )
-                        val effectiveQualityLabel = getQualityLabel(effectiveQuality)
-
-                        SettingsSingleChoicePreference(
-                            title = "移动网络默认画质：${getQualityLabel(mobileQuality)}",
-                            subtitle = when {
-                                autoHighestQualityEnabled ->
-                                    "已被自动最高画质覆盖；仅作为关闭自动最高后的流量偏好保留"
-                                isDataSaverActive && mobileQuality > effectiveQuality ->
-                                    "省流量模式当前实际最高为 $effectiveQualityLabel"
-                                else -> resolveDefaultQualitySubtitle(
-                                    rawQuality = mobileQuality,
-                                    fallbackSubtitle = "仅移动网络环境生效",
-                                    isLoggedIn = isLoggedIn,
-                                    isVip = isVip
-                                )
-                            },
-                            options = qualityOptions,
-                            selectedValue = mobileQuality,
-                            enabled = !autoHighestQualityEnabled,
-                            onSelectionChange = { qualityId ->
-                                scope.launch {
-                                    com.android.purebilibili.core.store.SettingsManager
-                                        .setMobileQuality(context, qualityId)
-                                }
-                            }
-                        )
-
-                        AppPreferenceDivider()
-
                         SettingsSingleChoicePreference(
                             title = "默认音质：${getAudioQualityLabel(normalizedDefaultAudioQuality)}",
                             subtitle = if (
@@ -974,101 +875,6 @@ fun PlaybackSettingsContent(
                             }
                         )
 
-                        if (isDataSaverActive && mobileQuality > effectiveQuality) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AppText(
-                                    text = "省流量模式已限制为最高480P",
-                                    fontSize = 11.sp,
-                                    color = iOSGreen.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 📉 省流量模式
-            item {
-                Box(modifier = Modifier.entrance()) {
-                    AppPreferenceSectionTitle("省流量")
-                }
-            }
-            item {
-                Box(modifier = Modifier.entrance()) {
-                    val scope = rememberCoroutineScope()
-                    val dataSaverMode by com.android.purebilibili.core.store.SettingsManager
-                        .getDataSaverMode(context).collectAsStateWithLifecycle(initialValue = com.android.purebilibili.core.store.SettingsManager.DataSaverMode.MOBILE_ONLY
-                        )
-                    val homeSettings by com.android.purebilibili.core.store.SettingsManager
-                        .getHomeSettings(context).collectAsStateWithLifecycle(initialValue = com.android.purebilibili.core.store.HomeSettings()
-                        )
-                    val dataSaverModeOptions = listOf(
-                        AppSegmentOption(com.android.purebilibili.core.store.SettingsManager.DataSaverMode.OFF, "关闭"),
-                        AppSegmentOption(com.android.purebilibili.core.store.SettingsManager.DataSaverMode.MOBILE_ONLY, "仅移动数据"),
-                        AppSegmentOption(com.android.purebilibili.core.store.SettingsManager.DataSaverMode.ALWAYS, "始终开启")
-                    )
-
-                    AppPreferenceGroup {
-                        SettingsSingleChoicePreference(
-                            title = "省流量模式：${dataSaverMode.label}",
-                            subtitle = dataSaverMode.description,
-                            options = dataSaverModeOptions,
-                            selectedValue = dataSaverMode,
-                            onSelectionChange = { mode ->
-                                scope.launch {
-                                    com.android.purebilibili.core.store.SettingsManager
-                                        .setDataSaverMode(context, mode)
-                                }
-                            }
-                        )
-
-                        AppPreferenceDivider()
-
-	                        AppSwitchPreference(
-	                            icon = rememberSettingsSemanticIcon(SettingsIconRole.HOME_COVER_GLASS),
-                            title = "省流量时降低首页封面清晰度",
-                            subtitle = if (homeSettings.lowQualityHomeCoverInDataSaver) {
-                                "开启后仅在省流量模式生效时加载低清晰度首页封面"
-                            } else {
-                                "默认始终加载高清首页封面"
-                            },
-                            checked = homeSettings.lowQualityHomeCoverInDataSaver,
-                            onCheckedChange = { enabled ->
-                                scope.launch {
-                                    com.android.purebilibili.core.store.SettingsManager
-                                        .setLowQualityHomeCoverInDataSaver(context, enabled)
-                                }
-                            },
-                            iconTint = com.android.purebilibili.core.theme.iOSBlue
-                        )
-
-                        //  功能说明
-                        AppPreferenceDivider()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            AppIcon(
-                                Icons.Outlined.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            AppText(
-                                "省流量模式会禁用预加载、限制视频最高480P；首页封面是否降清晰度由上方开关决定。",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                lineHeight = 16.sp
-                            )
-                        }
                     }
                 }
             }

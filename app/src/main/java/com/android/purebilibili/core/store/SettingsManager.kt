@@ -616,7 +616,6 @@ data class HomeSettings(
     // 影响面覆盖全 App 视觉，必须保留 kill switch——某机型 JankStats 读数异常时可关闭。
     val runtimeVisualGuardEnabled: Boolean = true,
     val compactVideoStatsOnCover: Boolean = false, // 播放/弹幕位于信息区，不叠加在封面上
-    val lowQualityHomeCoverInDataSaver: Boolean = false, // 省流量时首页封面使用低清晰度
     // 卡片标签 / 信息区玻璃效果已下线，保留字段仅为兼容旧数据结构。
     val showHomeCoverGlassBadges: Boolean = false,
     val showHomeInfoGlassBadges: Boolean = false,
@@ -1464,8 +1463,6 @@ object SettingsManager {
         booleanPreferencesKey("runtime_visual_guard_enabled")
     //  [新增] 视频卡片统计信息贴封面开关
     private val KEY_COMPACT_VIDEO_STATS_ON_COVER = booleanPreferencesKey("compact_video_stats_on_cover")
-    private val KEY_LOW_QUALITY_HOME_COVER_IN_DATA_SAVER =
-        booleanPreferencesKey("low_quality_home_cover_in_data_saver")
     private val KEY_HOME_COVER_GLASS_BADGES_VISIBLE = booleanPreferencesKey("home_cover_glass_badges_visible")
     private val KEY_HOME_INFO_GLASS_BADGES_VISIBLE = booleanPreferencesKey("home_info_glass_badges_visible")
     private val KEY_HOME_CARD_BADGE_EFFECT_MODE = intPreferencesKey("home_card_badge_effect_mode")
@@ -1639,8 +1636,6 @@ object SettingsManager {
             runtimeVisualGuardEnabled =
                 preferences[KEY_RUNTIME_VISUAL_GUARD_ENABLED] ?: true,
             compactVideoStatsOnCover = preferences[KEY_COMPACT_VIDEO_STATS_ON_COVER] ?: false,
-            lowQualityHomeCoverInDataSaver =
-                preferences[KEY_LOW_QUALITY_HOME_COVER_IN_DATA_SAVER] ?: false,
             // 已下线：忽略旧数据，确保历史上开启过实时模糊/液态玻璃的用户不会继续走该路径。
             showHomeCoverGlassBadges = false,
             showHomeInfoGlassBadges = false,
@@ -3000,15 +2995,6 @@ object SettingsManager {
 
     suspend fun setCompactVideoStatsOnCover(context: Context, value: Boolean) {
         context.settingsDataStore.edit { preferences -> preferences[KEY_COMPACT_VIDEO_STATS_ON_COVER] = value }
-    }
-
-    fun getLowQualityHomeCoverInDataSaver(context: Context): Flow<Boolean> = context.settingsDataStore.data
-        .map { preferences -> preferences[KEY_LOW_QUALITY_HOME_COVER_IN_DATA_SAVER] ?: false }
-
-    suspend fun setLowQualityHomeCoverInDataSaver(context: Context, value: Boolean) {
-        context.settingsDataStore.edit { preferences ->
-            preferences[KEY_LOW_QUALITY_HOME_COVER_IN_DATA_SAVER] = value
-        }
     }
 
     fun getHomeCoverGlassBadgesVisible(context: Context): Flow<Boolean> = context.settingsDataStore.data
@@ -5194,9 +5180,6 @@ object SettingsManager {
     
     // ========== 🌐 网络感知画质设置 ==========
     
-    private val KEY_WIFI_QUALITY = intPreferencesKey("wifi_default_quality")
-
-    private val KEY_MOBILE_QUALITY = intPreferencesKey("mobile_default_quality")
     //  [New] Video Codec & Audio Quality
     private val KEY_VIDEO_CODEC = stringPreferencesKey("video_codec_preference")
     private val KEY_VIDEO_SECOND_CODEC = stringPreferencesKey("video_second_codec_preference")
@@ -5204,43 +5187,6 @@ object SettingsManager {
     private val KEY_SUBSCRIBED_COLLECTION_IDS = stringPreferencesKey("subscribed_collection_ids")
     private val KEY_COLLECTION_SORT_PREFERENCES = stringPreferencesKey("collection_sort_preferences")
     
-    // --- WiFi 默认画质 (默认 80 = 1080P) ---
-    fun getWifiQuality(context: Context): Flow<Int> = context.settingsDataStore.data
-        .map { preferences -> preferences[KEY_WIFI_QUALITY] ?: 80 }
-
-    suspend fun setWifiQuality(context: Context, value: Int) {
-        val success = editSettingsAndCommitPrefs(
-            context, "quality_settings",
-            editSettings = { this[KEY_WIFI_QUALITY] = value },
-            editPrefs = { putInt("wifi_quality", value) },
-        )
-        com.android.purebilibili.core.util.Logger.d("SettingsManager", " WiFi 画质已设置: $value (写入成功: $success)")
-    }
-    
-    // --- 流量默认画质 (默认 64 = 720P) ---
-    fun getMobileQuality(context: Context): Flow<Int> = context.settingsDataStore.data
-        .map { preferences -> preferences[KEY_MOBILE_QUALITY] ?: 64 }
-
-    suspend fun setMobileQuality(context: Context, value: Int) {
-        val success = editSettingsAndCommitPrefs(
-            context, "quality_settings",
-            editSettings = { this[KEY_MOBILE_QUALITY] = value },
-            editPrefs = { putInt("mobile_quality", value) },
-        )
-        com.android.purebilibili.core.util.Logger.d("SettingsManager", " 流量画质已设置: $value (写入成功: $success)")
-    }
-    
-    //  同步读取画质设置（用于 VideoPlaybackViewModel）
-    fun getWifiQualitySync(context: Context): Int {
-        return context.getSharedPreferences("quality_settings", Context.MODE_PRIVATE)
-            .getInt("wifi_quality", 80)
-    }
-    
-    fun getMobileQualitySync(context: Context): Int {
-        return context.getSharedPreferences("quality_settings", Context.MODE_PRIVATE)
-            .getInt("mobile_quality", 64)
-    }
-
     fun getSubscribedCollectionIds(context: Context): Flow<Set<String>> = context.settingsDataStore.data
         .map { preferences -> decodeCollectionSubscriptionIds(preferences[KEY_SUBSCRIBED_COLLECTION_IDS]) }
         .distinctUntilChanged()
@@ -5304,27 +5250,7 @@ object SettingsManager {
         }
     }
     
-    // --- 🚀 自动最高画质 (开启后忽略上方设置，始终选择最高可用画质) ---
-    private val KEY_AUTO_HIGHEST_QUALITY = booleanPreferencesKey("auto_highest_quality")
     private val KEY_BILI_DIRECTED_TRAFFIC = booleanPreferencesKey("bili_directed_traffic")
-    
-    fun getAutoHighestQuality(context: Context): Flow<Boolean> = context.settingsDataStore.data
-        .map { preferences -> preferences[KEY_AUTO_HIGHEST_QUALITY] ?: false }  // 默认关闭
-    
-    suspend fun setAutoHighestQuality(context: Context, value: Boolean) {
-        editSettingsAndCommitPrefs(
-            context, "quality_settings",
-            editSettings = { this[KEY_AUTO_HIGHEST_QUALITY] = value },
-            editPrefs = { putBoolean("auto_highest_quality", value) },
-        )
-        com.android.purebilibili.core.util.Logger.d("SettingsManager", "🚀 自动最高画质: $value")
-    }
-    
-    fun getAutoHighestQualitySync(context: Context): Boolean {
-        return context.getSharedPreferences("quality_settings", Context.MODE_PRIVATE)
-            .getBoolean("auto_highest_quality", false)
-    }
-
     // --- B站定向流量支持（实验性）---
     fun getBiliDirectedTrafficEnabled(context: Context): Flow<Boolean> = context.settingsDataStore.data
         .map { preferences -> preferences[KEY_BILI_DIRECTED_TRAFFIC] ?: false }
@@ -5932,69 +5858,6 @@ object SettingsManager {
             .getOrNull()
             ?: context.filesDir
         return File(baseDir, "downloads").absolutePath
-    }
-    
-    // ========== 📉 省流量模式 ==========
-    
-    private val KEY_DATA_SAVER_MODE = intPreferencesKey("data_saver_mode")
-    
-    /**
-     *  省流量模式
-     * - OFF: 关闭省流量
-     * - MOBILE_ONLY: 仅移动数据时启用（默认）
-     * - ALWAYS: 始终启用
-     */
-    enum class DataSaverMode(val value: Int, val label: String, val description: String) {
-        OFF(0, "关闭", "不限制流量使用"),
-        MOBILE_ONLY(1, "仅移动数据", "使用移动数据时自动省流量"),
-        ALWAYS(2, "始终开启", "始终使用省流量模式");
-        
-        companion object {
-            fun fromValue(value: Int): DataSaverMode = entries.find { it.value == value } ?: MOBILE_ONLY
-        }
-    }
-    
-    // --- 省流量模式设置 ---
-    fun getDataSaverMode(context: Context): Flow<DataSaverMode> = context.settingsDataStore.data
-        .map { preferences -> 
-            DataSaverMode.fromValue(preferences[KEY_DATA_SAVER_MODE] ?: DataSaverMode.MOBILE_ONLY.value)
-        }
-
-    suspend fun setDataSaverMode(context: Context, mode: DataSaverMode) {
-        context.settingsDataStore.edit { preferences -> 
-            preferences[KEY_DATA_SAVER_MODE] = mode.value 
-        }
-        //  同步到 SharedPreferences，供同步读取使用
-        context.getSharedPreferences("data_saver", Context.MODE_PRIVATE)
-            .edit().putInt("mode", mode.value).apply()
-    }
-    
-    //  同步读取省流量模式
-    fun getDataSaverModeSync(context: Context): DataSaverMode {
-        val value = context.getSharedPreferences("data_saver", Context.MODE_PRIVATE)
-            .getInt("mode", DataSaverMode.MOBILE_ONLY.value)
-        return DataSaverMode.fromValue(value)
-    }
-    
-    /**
-     *  判断当前是否应该启用省流量
-     * 根据模式和当前网络状态判断
-     */
-    fun isDataSaverActive(context: Context): Boolean {
-        val mode = getDataSaverModeSync(context)
-        return when (mode) {
-            DataSaverMode.OFF -> false
-            DataSaverMode.ALWAYS -> true
-            DataSaverMode.MOBILE_ONLY -> {
-                // 检测当前网络是否为移动数据
-                val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) 
-                    as android.net.ConnectivityManager
-                val network = connectivityManager.activeNetwork
-                val capabilities = connectivityManager.getNetworkCapabilities(network)
-                // 如果是蜂窝网络，则启用省流量
-                capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
-            }
-        }
     }
     
     //  [新增] --- 底栏顺序配置 ---
@@ -7094,16 +6957,12 @@ object SettingsManager {
                 SettingsShareSection.PLAYBACK
             ),
             BooleanShareablePreferenceDefinition(KEY_AUTO_ROTATE_ENABLED, SettingsShareSection.PLAYBACK),
-            IntShareablePreferenceDefinition(KEY_WIFI_QUALITY, SettingsShareSection.PLAYBACK),
-            IntShareablePreferenceDefinition(KEY_MOBILE_QUALITY, SettingsShareSection.PLAYBACK),
             StringShareablePreferenceDefinition(KEY_VIDEO_CODEC, SettingsShareSection.PLAYBACK),
             StringShareablePreferenceDefinition(KEY_VIDEO_SECOND_CODEC, SettingsShareSection.PLAYBACK),
             IntShareablePreferenceDefinition(KEY_AUDIO_QUALITY, SettingsShareSection.PLAYBACK),
             IntShareablePreferenceDefinition(defaultAudioQualityPreferenceKey, SettingsShareSection.PLAYBACK),
-            BooleanShareablePreferenceDefinition(KEY_AUTO_HIGHEST_QUALITY, SettingsShareSection.PLAYBACK),
             BooleanShareablePreferenceDefinition(KEY_SPONSOR_BLOCK_ENABLED, SettingsShareSection.PLAYBACK),
             BooleanShareablePreferenceDefinition(KEY_SPONSOR_BLOCK_AUTO_SKIP, SettingsShareSection.PLAYBACK),
-            IntShareablePreferenceDefinition(KEY_DATA_SAVER_MODE, SettingsShareSection.PLAYBACK),
             BooleanShareablePreferenceDefinition(KEY_PORTRAIT_FULLSCREEN_ENABLED, SettingsShareSection.PLAYBACK),
             BooleanShareablePreferenceDefinition(KEY_AUTO_PORTRAIT_FULLSCREEN, SettingsShareSection.PLAYBACK),
             FloatShareablePreferenceDefinition(KEY_VERTICAL_VIDEO_RATIO, SettingsShareSection.PLAYBACK),

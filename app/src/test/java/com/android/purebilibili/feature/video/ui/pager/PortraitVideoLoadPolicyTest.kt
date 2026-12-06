@@ -49,12 +49,12 @@ class PortraitVideoLoadPolicyTest {
 
     @Test
     fun playbackTargetQuality_prefersUserSettingOverFallback() {
-        assertEquals(64, resolvePortraitPlaybackTargetQuality())
+        assertEquals(127, resolvePortraitPlaybackTargetQuality())
         assertEquals(80, resolvePortraitPlaybackTargetQuality(preferredQuality = 80))
         assertEquals(125, resolvePortraitPlaybackTargetQuality(preferredQuality = 125))
         assertEquals(127, resolvePortraitPlaybackTargetQuality(preferredQuality = 127))
-        assertEquals(64, resolvePortraitPlaybackTargetQuality(preferredQuality = 0))
-        assertEquals(64, resolvePortraitPlaybackTargetQuality(preferredQuality = -1))
+        assertEquals(127, resolvePortraitPlaybackTargetQuality(preferredQuality = 0))
+        assertEquals(127, resolvePortraitPlaybackTargetQuality(preferredQuality = -1))
     }
 
     @Test

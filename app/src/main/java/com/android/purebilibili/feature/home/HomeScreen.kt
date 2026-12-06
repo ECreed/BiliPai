@@ -899,9 +899,7 @@ fun HomeScreen(
     val crashTrackingConsentShown = homeSettings.crashTrackingConsentShown
     val baseCardAnimationEnabled = homeSettings.cardAnimationEnabled      //  卡片进场动画开关
     val baseCardTransitionEnabled = homeSettings.cardTransitionEnabled
-    val baseIsDataSaverActive = remember(context) {
-        com.android.purebilibili.core.store.SettingsManager.isDataSaverActive(context)
-    }
+    val baseIsDataSaverActive = false
     val homePerformanceConfig = remember(
         baseIsHeaderBlurEnabled,
         baseIsBottomBarBlurEnabled,
@@ -1159,8 +1157,6 @@ fun HomeScreen(
         gridColumns,
         homeFeedCardLayout,
         density.density,
-        isDataSaverActive,
-        homeSettings.lowQualityHomeCoverInDataSaver,
     ) {
         val cardWidthDp = (
             contentWidth.value -
@@ -1170,8 +1166,7 @@ fun HomeScreen(
         resolveHomeCoverRequestSpec(
             cardWidthDp = cardWidthDp,
             density = density.density,
-            useLowQualityCover =
-                isDataSaverActive && homeSettings.lowQualityHomeCoverInDataSaver,
+            useLowQualityCover = false,
         )
     }
     //  [修复] 动态计算内容顶部边距，防止被头部遮挡
@@ -1973,7 +1968,7 @@ fun HomeScreen(
                                      isQuickReturningFromVideoDetail = isQuickReturningFromVideoDetail,
                                      smartVisualGuardEnabled = false,
                                      isDataSaverActive = isDataSaverActive,
-                                     preferLowQualityCover = homeSettings.lowQualityHomeCoverInDataSaver,
+                                     preferLowQualityCover = false,
                                      compactStatsOnCover = homeSettings.compactVideoStatsOnCover,
                                      showCoverGlassBadges = homeSettings.showHomeCoverGlassBadges,
                                      // 信息区标签保持轻量；贴封面统计由卡片复用封面标签样式渲染。

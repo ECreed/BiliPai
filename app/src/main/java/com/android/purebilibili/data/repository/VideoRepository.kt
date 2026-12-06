@@ -376,19 +376,12 @@ object VideoRepository {
         } catch (e: Exception) {
             true
         }
-        val preferFastStartOnMobile = try {
-            val context = NetworkModule.appContext
-            context != null && com.android.purebilibili.core.util.NetworkUtils.isMobileData(context)
-        } catch (_: Exception) {
-            false
-        }
         val startQuality = resolveInitialStartQuality(
             targetQuality = targetQuality,
             isAutoHighestQuality = isAutoHighestQuality,
             isLogin = isLogin,
             isVip = isVip,
             auto1080pEnabled = auto1080pEnabled,
-            preferFastStartOnMobile = preferFastStartOnMobile
         )
 
         if (!shouldSkipPlayUrlCache(isAutoHighestQuality, isVip, audioLang)) {
@@ -1049,6 +1042,18 @@ object VideoRepository {
         }
     }
 
+    /** One network-independent request for every playback surface. */
+    internal suspend fun highestPlaybackQuality(): Int {
+        val highest = com.android.purebilibili.data.model.VideoQuality.SUPER_8K.code
+        refreshVipStatusForPreferredQualityIfNeeded(
+            isLoggedIn = isPlaybackLoggedIn(),
+            cachedIsVip = isPlaybackVip(),
+            storedQuality = highest,
+            autoHighestEnabled = true
+        )
+        return highest
+    }
+
     suspend fun refreshVipStatusForPreferredQualityIfNeeded(
         isLoggedIn: Boolean,
         cachedIsVip: Boolean,
@@ -1183,20 +1188,12 @@ object VideoRepository {
                 true // 出错时默认开启
             }
             
-            // 自动最高画质在非大会员场景先走稳定首播档；蜂窝网再降一档以加快出画。
-            val preferFastStartOnMobile = try {
-                val context = com.android.purebilibili.core.network.NetworkModule.appContext
-                context != null && com.android.purebilibili.core.util.NetworkUtils.isMobileData(context)
-            } catch (_: Exception) {
-                false
-            }
             val startQuality = resolveInitialStartQuality(
                 targetQuality = targetQuality,
                 isAutoHighestQuality = isAutoHighestQuality,
                 isLogin = isLogin,
                 isVip = isVip,
                 auto1080pEnabled = auto1080pEnabled,
-                preferFastStartOnMobile = preferFastStartOnMobile
             )
             com.android.purebilibili.core.util.Logger.d(
                 "VideoRepo",

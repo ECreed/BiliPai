@@ -299,7 +299,7 @@ class VideoPlaybackUseCaseQualitySwitchTest {
     }
 
     @Test
-    fun `resolveAutoHighestTargetQuality caps vip auto highest at hdr before 8k`() {
+    fun `resolveAutoHighestTargetQuality allows 8k when available`() {
         val useCase = VideoPlaybackUseCase()
 
         val result = useCase.resolveAutoHighestTargetQuality(
@@ -310,7 +310,18 @@ class VideoPlaybackUseCaseQualitySwitchTest {
             isDolbyVisionSupported = false
         )
 
-        assertEquals(125, result)
+        assertEquals(127, result)
+    }
+
+    @Test
+    fun higherResolutionWinsOverLowerResolutionHdr() {
+        val tracks = listOf(
+            DashVideo(id = 125, width = 1920, height = 1080, baseUrl = "https://example.com/hdr"),
+            DashVideo(id = 120, width = 3840, height = 2160, baseUrl = "https://example.com/4k")
+        )
+        assertEquals(120, VideoPlaybackUseCase().resolveAutoHighestTargetQuality(
+            listOf(125, 120, 80), true, true, true, false, tracks
+        ))
     }
 
     @Test

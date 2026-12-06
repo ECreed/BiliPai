@@ -580,11 +580,12 @@ class VideoPlaybackUseCase(
                         val isDolbyVisionSupported = isDolbyVisionSupportedOverride
                             ?: com.android.purebilibili.core.util.MediaUtils.isDolbyVisionSupported()
                         val maxAccept = resolveAutoHighestTargetQuality(
-                            acceptQualities = playData.accept_quality,
+                            acceptQualities = playData.accept_quality + playData.dash?.video.orEmpty().map { it.id },
                             isLoggedIn = isLogin,
                             isVip = isVip,
                             isHdrSupported = isHdrSupported,
-                            isDolbyVisionSupported = isDolbyVisionSupported
+                            isDolbyVisionSupported = isDolbyVisionSupported,
+                            tracks = playData.dash?.video.orEmpty()
                         )
                         Logger.d(
                             "VideoPlaybackUseCase",
@@ -1396,10 +1397,11 @@ class VideoPlaybackUseCase(
         isLoggedIn: Boolean,
         isVip: Boolean,
         isHdrSupported: Boolean,
-        isDolbyVisionSupported: Boolean
+        isDolbyVisionSupported: Boolean,
+        tracks: List<DashVideo> = emptyList()
     ): Int {
         val capabilityCeiling = when {
-            isVip -> 125
+            isVip -> 127
             isLoggedIn -> 80
             else -> 64
         }
@@ -1411,8 +1413,12 @@ class VideoPlaybackUseCase(
             }
         }
         val playable = deviceSafeQualities.filter { it <= capabilityCeiling }
-        return playable.maxOrNull()
-            ?: if (isLoggedIn) 80 else 64
+        val highest = playable.maxOrNull() ?: return if (isLoggedIn) 80 else 64
+        // HDR/Dolby are formats, not resolutions. Never replace a 4K stream with 1080p HDR.
+        val sizes = tracks.filter { it.id in playable && it.getValidUrl().isNotBlank() }
+            .groupBy { it.id }.mapValues { (_, streams) -> streams.maxOf { it.width.toLong() * it.height } }
+        if (sizes[highest] == null || sizes[highest] == 0L) return highest
+        return sizes.keys.maxWithOrNull(compareBy<Int> { sizes[it] }.thenBy { it }) ?: highest
     }
 
     internal fun buildPlaybackSelectionSummary(

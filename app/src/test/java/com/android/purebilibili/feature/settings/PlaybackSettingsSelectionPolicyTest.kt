@@ -210,13 +210,6 @@ class PlaybackSettingsSelectionPolicyTest {
     }
 
     @Test
-    fun `resolveEffectiveMobileQuality should clamp to 480p when data saver active`() {
-        assertEquals(32, resolveEffectiveMobileQuality(rawMobileQuality = 80, isDataSaverActive = true))
-        assertEquals(16, resolveEffectiveMobileQuality(rawMobileQuality = 16, isDataSaverActive = true))
-        assertEquals(80, resolveEffectiveMobileQuality(rawMobileQuality = 80, isDataSaverActive = false))
-    }
-
-    @Test
     fun `resolveDefaultPlaybackQualityOptions should only expose fixed quality tiers`() {
         val options = resolveDefaultPlaybackQualityOptions()
 
@@ -410,13 +403,13 @@ class PlaybackSettingsSelectionPolicyTest {
     }
 
     @Test
-    fun `playback settings clarifies auto highest does not treat video cap as failure`() {
+    fun `playback settings use one highest quality policy for all networks`() {
         val source = File("src/main/java/com/android/purebilibili/feature/settings/screen/PlaybackSettingsScreen.kt")
             .readText()
 
-        assertTrue(source.contains("每个视频都会自动选择当前账号和设备可播放的最高画质"))
+        assertTrue(source.contains("始终使用最高可播放画质"))
         assertTrue(source.contains("视频本身无更高档不打断播放"))
-        assertTrue(source.contains("仅作为关闭自动最高后的无线网络偏好保留"))
+        assertTrue(listOf("省流量模式", "无线网络默认画质", "移动网络默认画质").none { it in source })
     }
 
     private fun loadSource(path: String): String {

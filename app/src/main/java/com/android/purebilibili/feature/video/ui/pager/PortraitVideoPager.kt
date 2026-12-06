@@ -393,14 +393,7 @@ fun PortraitVideoPager(
     val isExternalPlaylist by PlaylistManager.isExternalPlaylist.collectAsStateWithLifecycle()
     val prefetchVideoEnabled by SettingsManager.getPrefetchVideo(context)
         .collectAsStateWithLifecycle(initialValue = false)
-    // Align portrait pager playurl qn with detail-page playable default (Wi‑Fi / VIP / auto-highest).
-    val portraitDefaultQuality = remember(context) {
-        NetworkUtils.getPlayableDefaultQualityId(
-            context = context,
-            isLoggedIn = VideoRepository.isPlaybackLoggedIn(),
-            isVip = VideoRepository.isPlaybackVip()
-        )
-    }
+    val portraitDefaultQuality = PORTRAIT_PLAYBACK_TARGET_QUALITY
     var portraitSelectedQuality by remember {
         mutableIntStateOf(resolvePortraitPlaybackTargetQuality(portraitDefaultQuality))
     }

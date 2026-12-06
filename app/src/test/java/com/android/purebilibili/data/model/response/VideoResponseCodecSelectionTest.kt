@@ -49,7 +49,7 @@ class VideoResponseCodecSelectionTest {
     }
 
     @Test
-    fun `getBestVideo prefers lower bitrate when quality and codec are equivalent`() {
+    fun `getBestVideo prefers higher bitrate when quality and codec are equivalent`() {
         val dash = Dash(
             video = listOf(
                 DashVideo(
@@ -76,8 +76,8 @@ class VideoResponseCodecSelectionTest {
         )
 
         assertNotNull(selected)
-        assertEquals("https://example.com/1080-hevc-efficient.m4s", selected.baseUrl)
-        assertEquals(900_000, selected.bandwidth)
+        assertEquals("https://example.com/1080-hevc-high.m4s", selected.baseUrl)
+        assertEquals(7_000_000, selected.bandwidth)
     }
 
     @Test

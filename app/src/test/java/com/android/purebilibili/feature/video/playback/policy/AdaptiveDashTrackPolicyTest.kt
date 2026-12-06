@@ -26,7 +26,7 @@ class AdaptiveDashTrackPolicyTest {
     )
 
     @Test
-    fun `auto mode keeps all playable tracks up to quality cap`() {
+    fun `auto mode offers only the best playable track to Media3`() {
         val result = buildAdaptiveDashTrackSet(
             dash = dash,
             mode = PlaybackQualityMode.AUTO,
@@ -38,7 +38,7 @@ class AdaptiveDashTrackPolicyTest {
             isAv1Supported = false
         )
 
-        assertEquals(listOf(80, 64, 32), result.videoTracks.map { it.id })
+        assertEquals(listOf(80), result.videoTracks.map { it.id })
         assertEquals(listOf(30280, 30216), result.audioTracks.map { it.id })
     }
 
@@ -71,7 +71,17 @@ class AdaptiveDashTrackPolicyTest {
             isAv1Supported = false
         )
 
-        assertEquals(listOf(80, 64, 32), result.videoTracks.map { it.id })
+        assertEquals(listOf(80), result.videoTracks.map { it.id })
+    }
+
+    @Test
+    fun autoModeKeeps4kWithoutLowerRepresentations() {
+        val result = buildAdaptiveDashTrackSet(
+            dash = dash, mode = PlaybackQualityMode.AUTO, autoQualityCap = 127,
+            preferredAudioQuality = -1, preferredVideoCodec = "hev1", secondaryVideoCodec = "avc1",
+            isHevcSupported = true, isAv1Supported = true
+        )
+        assertEquals(listOf(120), result.videoTracks.map { it.id })
     }
 
     @Test

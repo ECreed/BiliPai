@@ -23,10 +23,8 @@ internal fun resolveFullscreenQualityUpgrades(
     currentQuality: Int,
     preferredQuality: Int,
     availableQualities: List<Int>,
-    explicitlySelectedQuality: Int? = null,
-    dataSaverActive: Boolean = false
+    explicitlySelectedQuality: Int? = null
 ): List<Int> {
-    if (dataSaverActive) return emptyList()
     val ceiling = explicitlySelectedQuality ?: preferredQuality
     return availableQualities.filter { it <= ceiling && it > currentQuality }.sortedDescending()
 }

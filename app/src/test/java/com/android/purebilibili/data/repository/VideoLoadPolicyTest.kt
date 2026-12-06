@@ -44,7 +44,7 @@ class VideoLoadPolicyTest {
     }
 
     @Test
-    fun `resolveInitialStartQuality requests HDR capable qn for vip auto highest`() {
+    fun `resolveInitialStartQuality requests highest available tier for vip`() {
         val quality = resolveInitialStartQuality(
             targetQuality = 127,
             isAutoHighestQuality = true,
@@ -53,33 +53,7 @@ class VideoLoadPolicyTest {
             auto1080pEnabled = true
         )
 
-        assertEquals(125, quality)
-    }
-
-    @Test
-    fun `resolveInitialStartQuality prefers faster mobile start for auto highest`() {
-        assertEquals(
-            112,
-            resolveInitialStartQuality(
-                targetQuality = 127,
-                isAutoHighestQuality = true,
-                isLogin = true,
-                isVip = true,
-                auto1080pEnabled = true,
-                preferFastStartOnMobile = true
-            )
-        )
-        assertEquals(
-            64,
-            resolveInitialStartQuality(
-                targetQuality = 127,
-                isAutoHighestQuality = true,
-                isLogin = true,
-                isVip = false,
-                auto1080pEnabled = true,
-                preferFastStartOnMobile = true
-            )
-        )
+        assertEquals(127, quality)
     }
 
     @Test
@@ -586,7 +560,6 @@ class VideoLoadPolicyTest {
             isInitialRequest = true,
             isAutoHighestQuality = true,
             isVip = true,
-            isMobileData = false,
             hasAccessToken = true,
             currentPlayableDashVideoIds = listOf(120, 80),
             userHasExplicitQualitySelection = false,
@@ -596,7 +569,6 @@ class VideoLoadPolicyTest {
             isInitialRequest = true,
             isAutoHighestQuality = true,
             isVip = true,
-            isMobileData = false,
             hasAccessToken = true,
             currentPlayableDashVideoIds = listOf(125, 120),
             userHasExplicitQualitySelection = false,
@@ -606,7 +578,6 @@ class VideoLoadPolicyTest {
             isInitialRequest = true,
             isAutoHighestQuality = true,
             isVip = true,
-            isMobileData = false,
             hasAccessToken = true,
             currentPlayableDashVideoIds = listOf(120, 80),
             userHasExplicitQualitySelection = true,

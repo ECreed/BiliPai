@@ -42,57 +42,6 @@ object NetworkUtils {
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
     }
     
-    /**
-     * 获取网络感知的默认清晰度 ID
-     * 
-     * Bilibili 清晰度 ID:
-     * - 116: 1080P60
-     * - 80: 1080P
-     * - 64: 720P
-     * - 32: 480P
-     * - 16: 360P
-     * 
-     * @return 根据用户设置和网络类型返回对应清晰度
-     */
-    fun getDefaultQualityId(context: Context): Int {
-        val prefs = context.getSharedPreferences("quality_settings", Context.MODE_PRIVATE)
-
-        val isOnWifi = isWifi(context)
-        val quality = if (isOnWifi) {
-            prefs.getInt("wifi_quality", 80)  // 默认 WiFi=1080P
-        } else {
-            prefs.getInt("mobile_quality", 64)  // 默认流量=720P
-        }
-        Logger.d("NetworkUtils", " 获取默认画质: isWifi=$isOnWifi, quality=$quality")
-        return quality
-    }
-
-    /**
-     * 获取当前账号实际可用于首播的默认清晰度。
-     *
-     * 持久化配置保留用户原始选择，但在首播时需要规避
-     * 1080P60 / 4K / HDR 等高权限档位对非 VIP 场景的误伤。
-     */
-    fun getPlayableDefaultQualityId(
-        context: Context,
-        isLoggedIn: Boolean,
-        isVip: Boolean
-    ): Int {
-        val autoHighestEnabled = context.getSharedPreferences("quality_settings", Context.MODE_PRIVATE)
-            .getBoolean("auto_highest_quality", false)
-        val storedQuality = getDefaultQualityId(context)
-        val effectiveQuality = resolvePlaybackDefaultQualityId(
-            storedQuality = storedQuality,
-            autoHighestEnabled = autoHighestEnabled,
-            isLoggedIn = isLoggedIn,
-            isVip = isVip
-        )
-        Logger.d(
-            "NetworkUtils",
-            " 获取有效默认画质: stored=$storedQuality, autoHighest=$autoHighestEnabled, effective=$effectiveQuality, isLoggedIn=$isLoggedIn, isVip=$isVip"
-        )
-        return effectiveQuality
-    }
     
     /**
      * 获取网络类型描述

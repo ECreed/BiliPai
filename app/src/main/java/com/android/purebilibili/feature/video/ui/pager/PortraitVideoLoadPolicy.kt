@@ -30,7 +30,7 @@ import kotlin.math.min
  * Fallback when no user preference is available (e.g. unit tests / cold path).
  * Live portrait playback should pass the detail-page playable default quality instead.
  */
-internal const val PORTRAIT_PLAYBACK_TARGET_QUALITY = 64
+internal const val PORTRAIT_PLAYBACK_TARGET_QUALITY = 127
 internal const val PORTRAIT_SWIPE_PREFETCH_OFFSET_THRESHOLD = 0.25f
 internal const val PORTRAIT_EARLY_PLAYBACK_OFFSET_THRESHOLD = 0.58f
 private const val PORTRAIT_VIDEO_HEAD_PREFETCH_BYTES = 512L * 1024L
@@ -51,8 +51,7 @@ internal data class PortraitPlaybackStreamUrls(
 /**
  * Resolve the playurl qn for portrait pager / Story.
  *
- * Prefer the same playable default used by video detail so Wi‑Fi 1080P / VIP 4K-HDR
- * settings are honored. Cap invalid values to the safe fallback.
+ * Use the highest quality unless the viewer explicitly selects a track.
  */
 internal fun resolvePortraitPlaybackTargetQuality(
     preferredQuality: Int? = null
