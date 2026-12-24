@@ -1822,7 +1822,7 @@ object VideoRepository {
         // 复用 fetchAsGuestFallback 逻辑获取简单 MP4
         val data = fetchAsGuestFallback(bvid, cid)
         // 返回第一个 durl 的 url
-        return data?.durl?.firstOrNull()?.url
+        return data?.durl?.firstOrNull()?.getValidUrl()
     }
     
     //  [新增] 以游客身份获取视频（忽略登录凭证）

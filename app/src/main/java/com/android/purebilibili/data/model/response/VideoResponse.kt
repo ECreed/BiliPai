@@ -2,6 +2,7 @@
 
 package com.android.purebilibili.data.model.response
 
+import com.android.purebilibili.core.network.cdn.CdnUrlClassifier
 import com.android.purebilibili.core.util.ClosestTargetFallback
 import com.android.purebilibili.core.util.findClosestTarget
 import com.android.purebilibili.data.model.VideoDecodeFormat
@@ -78,6 +79,7 @@ data class Durl(
     val backupUrl: List<String>? = null
 ) {
     val backup_url: List<String>? get() = backupUrl
+    fun getValidUrl(): String = CdnUrlClassifier.selectPreferredMediaUrl(url, backupUrl)
 }
 
 @Serializable
@@ -115,8 +117,7 @@ data class DashVideo(
     val segmentBase: SegmentBase? = null,
     val codecid: Int? = null
 ) {
-    fun getValidUrl(): String = baseUrl.takeIf { it.isNotEmpty() }
-        ?: backupUrl?.firstOrNull { it.isNotEmpty() } ?: ""
+    fun getValidUrl(): String = CdnUrlClassifier.selectPreferredMediaUrl(baseUrl, backupUrl)
     
     val decodeFormat: VideoDecodeFormat?
         get() = VideoDecodeFormat.fromCodecs(codecs)
@@ -146,8 +147,7 @@ data class DashAudio(
     val segmentBase: SegmentBase? = null,
     val codecid: Int? = null
 ) {
-    fun getValidUrl(): String = baseUrl.takeIf { it.isNotEmpty() }
-        ?: backupUrl?.firstOrNull { it.isNotEmpty() } ?: ""
+    fun getValidUrl(): String = CdnUrlClassifier.selectPreferredMediaUrl(baseUrl, backupUrl)
 }
 
 @Serializable

@@ -1,5 +1,6 @@
 package com.android.purebilibili.feature.plugin
 
+import com.android.purebilibili.core.network.cdn.CdnUrlClassifier
 import java.net.URI
 import java.security.MessageDigest
 
@@ -15,7 +16,7 @@ enum class CdnOptimizationProfile {
 data class CdnAuthorizedCandidate(
     val url: String,
     val host: String = hostFromCdnUrl(url),
-    val risky: Boolean = isRiskyCdnHost(host)
+    val risky: Boolean = CdnUrlClassifier.isRiskyUrl(url)
 )
 
 data class CdnByteRange(
@@ -91,13 +92,7 @@ internal fun buildPlaybackCdnCacheKeys(candidates: List<PlaybackCdnCandidate>): 
     }
 }
 
-internal fun isRiskyCdnHost(host: String): Boolean {
-    val normalized = host.lowercase()
-    return normalized.contains("mcdn") ||
-        normalized.contains("pcdn") ||
-        normalized.contains("gotcha") ||
-        normalized.matches(Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$"))
-}
+internal fun isRiskyCdnHost(host: String): Boolean = CdnUrlClassifier.isRiskyHost(host)
 
 internal fun resolveCdnPrefetchSegmentCount(bufferedDurationMs: Long): Int {
     return when {

@@ -1334,10 +1334,8 @@ class VideoPlaybackUseCase(
     
     private fun getValidVideoUrl(dashVideo: DashVideo?, playData: PlayUrlData): String {
         return dashVideo?.getValidUrl()?.takeIf { it.isNotEmpty() }
-            ?: playData.dash?.video?.firstOrNull()?.baseUrl?.takeIf { it.isNotEmpty() }
-            ?: playData.dash?.video?.firstOrNull()?.backupUrl?.firstOrNull()?.takeIf { it.isNotEmpty() }
-            ?: playData.durl?.firstOrNull()?.url?.takeIf { it.isNotEmpty() }
-            ?: playData.durl?.firstOrNull()?.backupUrl?.firstOrNull()
+            ?: playData.dash?.video?.firstOrNull()?.getValidUrl()?.takeIf { it.isNotEmpty() }
+            ?: playData.durl?.firstOrNull()?.getValidUrl()
             ?: ""
     }
 

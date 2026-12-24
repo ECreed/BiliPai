@@ -404,4 +404,25 @@ class CdnRegionPolicyTest {
         assertEquals(42L, diagnostics.single().latencyMs)
         assertEquals("延迟较低", diagnostics.single().statusLabel)
     }
+
+    @Test
+    fun pcdnPrivatePathsStayOnOriginAndMirrorsUseStandardPorts() {
+        val privateUrl = "https://mcdn.bilivideo.com:4483/v1/resource/id?sig=1"
+        val regular = "https://node.bilivideo.com:8082/upgcxcode/4k.m4s?sig=2"
+        val result = rewriteCdnUrlCandidates(listOf(privateUrl, regular), listOf("mirror.bilivideo.com"))
+        assertEquals(
+            listOf("https://mirror.bilivideo.com/upgcxcode/4k.m4s?sig=2", privateUrl, regular),
+            result.urls
+        )
+    }
+
+    @Test
+    fun cleanVideoMirrorKeepsWorkingAudioWhenSecondAudioIsPcdn() {
+        val audio = "https://sound.example/a.m4s"
+        val pairs = buildPlaybackCdnCandidates(
+            listOf("https://first.example/v.m4s", "https://second.example/v.m4s"),
+            listOf(audio, "https://bad.example/a.m4s?os=mcdn")
+        )
+        assertEquals(listOf(audio, audio), pairs.map { it.audioUrl })
+    }
 }

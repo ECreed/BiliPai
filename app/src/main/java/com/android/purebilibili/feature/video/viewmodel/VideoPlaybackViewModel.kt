@@ -2,6 +2,7 @@
 //  [重构] 简化版 VideoPlaybackViewModel - 使用 UseCase 层
 package com.android.purebilibili.feature.video.viewmodel
 
+import com.android.purebilibili.core.network.cdn.CdnUrlClassifier
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.annotation.SuppressLint
@@ -443,14 +444,19 @@ internal fun buildPlaybackCdnFallbackState(
         !audioFallbackUrl.isNullOrBlank() -> audioFallbackUrl
         else -> originalAudioUrl
     }
-    val candidates = fallbackCandidates.ifEmpty {
-        listOf(
-            com.android.purebilibili.feature.plugin.PlaybackCdnCandidate(
-                videoUrl = originalVideoUrl,
-                audioUrl = fallbackAudioUrl,
-                source = com.android.purebilibili.feature.plugin.PlaybackCdnCandidateSource.ORIGINAL
+    // Audio mirrors can outnumber video mirrors. Keep a retry for the same video
+    // even when the caller supplied its original, single video candidate.
+    val candidates = buildList<com.android.purebilibili.feature.plugin.PlaybackCdnCandidate> {
+        addAll(fallbackCandidates)
+        if (isEmpty() || (!fallbackAudioUrl.isNullOrBlank() && none { it.audioUrl == fallbackAudioUrl })) {
+            add(
+                com.android.purebilibili.feature.plugin.PlaybackCdnCandidate(
+                    videoUrl = originalVideoUrl,
+                    audioUrl = fallbackAudioUrl,
+                    source = com.android.purebilibili.feature.plugin.PlaybackCdnCandidateSource.ORIGINAL
+                )
             )
-        )
+        }
     }
     val firstFallback = candidates.firstOrNull { candidate ->
         candidate.videoUrl != selectedVideoUrl || candidate.audioUrl != selectedAudioUrl
@@ -474,19 +480,14 @@ internal fun buildPlaybackAudioUrlCandidates(
         ?.takeIf { it.isNotBlank() }
         ?.let { selectedUrl ->
             cachedDashAudios.firstOrNull { audio ->
-                audio.getValidUrl() == selectedUrl ||
+                audio.baseUrl == selectedUrl ||
                     audio.backupUrl.orEmpty().any { backupUrl -> backupUrl == selectedUrl }
             }
         }
 
-    return buildList {
-        audioUrl?.takeIf { it.isNotBlank() }?.let(::add)
-        selectedAudio
-            ?.backupUrl
-            .orEmpty()
-            .filter { it.isNotBlank() }
-            .let(::addAll)
-    }.distinct()
+    return CdnUrlClassifier.orderedMediaUrls(
+        audioUrl, listOfNotNull(selectedAudio?.baseUrl) + selectedAudio?.backupUrl.orEmpty()
+    )
 }
 
 internal fun buildPlaybackVideoUrlCandidates(
@@ -501,16 +502,9 @@ internal fun buildPlaybackVideoUrlCandidates(
             )
     }
 
-    return buildList {
-        if (videoUrl.isNotBlank()) {
-            add(videoUrl)
-        }
-        selectedVideo
-            ?.backupUrl
-            .orEmpty()
-            .filter { it.isNotBlank() }
-            .let(::addAll)
-    }.distinct()
+    return CdnUrlClassifier.orderedMediaUrls(
+        videoUrl, listOfNotNull(selectedVideo?.baseUrl) + selectedVideo?.backupUrl.orEmpty()
+    )
 }
 
 internal fun shouldFallbackFromCdnRewrite(
@@ -8159,10 +8153,7 @@ class VideoPlaybackViewModel : ViewModel() {
         val cdnRewrite = cdnPlugin?.rewritePlaybackCandidates(rawVideoUrls, rawAudioUrls)
 
         val allVideoUrls = cdnRewrite?.videoUrls ?: rawVideoUrls
-        val allAudioUrls = cdnRewrite?.audioUrls ?: buildPlaybackAudioUrlCandidates(
-            audioUrl = audioUrl,
-            cachedDashAudios = cachedDashAudios
-        ).let { urls -> List(allVideoUrls.size) { index -> urls.getOrNull(index).orEmpty() } }
+        val allAudioUrls = cdnRewrite?.audioUrls ?: originalCandidates.map { it.audioUrl.orEmpty() }
         val selectedVideoUrl = allVideoUrls.firstOrNull() ?: videoUrl
         val selectedAudioUrl = allAudioUrls.firstOrNull()?.takeIf { it.isNotBlank() } ?: audioUrl
         val selectedAdaptiveDashSource =

@@ -168,7 +168,11 @@ class PlaybackCdnFallbackPolicyTest {
             originalVideoUrl = "https://upos-sz-mirrorali.bilivideo.com/video.m4s",
             originalAudioUrl = "https://audio.example.com/30280-base.m4s",
             regionLabel = null,
-            audioFallbackUrl = "https://audio.example.com/30280-backup.m4s"
+            audioFallbackUrl = "https://audio.example.com/30280-backup.m4s",
+            fallbackCandidates = com.android.purebilibili.feature.plugin.buildPlaybackCdnCandidates(
+                videoUrls = listOf("https://upos-sz-mirrorali.bilivideo.com/video.m4s"),
+                audioUrls = listOf("https://audio.example.com/30280-base.m4s", "https://audio.example.com/30280-backup.m4s")
+            )
         )
 
         assertTrue(state.usesCdnRewrite)

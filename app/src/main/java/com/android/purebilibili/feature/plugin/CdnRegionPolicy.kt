@@ -1,5 +1,6 @@
 package com.android.purebilibili.feature.plugin
 
+import com.android.purebilibili.core.network.cdn.CdnUrlClassifier
 import kotlinx.serialization.Serializable
 import java.net.URI
 
@@ -182,10 +183,15 @@ internal fun buildPlaybackCdnCandidates(
     audioUrls: List<String>
 ): List<PlaybackCdnCandidate> {
     val fallbackAudioUrl = audioUrls.firstOrNull { it.isNotBlank() }
+    val preferredAudioUrl = fallbackAudioUrl?.takeUnless(CdnUrlClassifier::isRiskyUrl)
     return videoUrls.filter { it.isNotBlank() }.mapIndexed { index, videoUrl ->
         PlaybackCdnCandidate(
             videoUrl = videoUrl,
-            audioUrl = audioUrls.getOrNull(index)?.takeIf { it.isNotBlank() } ?: fallbackAudioUrl,
+            // A clean backup video does not need to inherit a slow audio mirror at the same index.
+            audioUrl = audioUrls.getOrNull(index)?.takeIf { audio ->
+                audio.isNotBlank() && (preferredAudioUrl == null || !CdnUrlClassifier.isRiskyUrl(audio) ||
+                    CdnUrlClassifier.isRiskyUrl(videoUrl))
+            } ?: fallbackAudioUrl,
             source = PlaybackCdnCandidateSource.ORIGINAL
         )
     }.distinctBy { it.videoUrl to it.audioUrl }
@@ -633,11 +639,11 @@ private fun rewriteBilivideoHost(url: String, newHost: String): String? {
     val uri = runCatching { URI(url) }.getOrNull() ?: return null
     val originalHost = uri.host ?: return null
     if (originalHost != "bilivideo.com" && !originalHost.endsWith(".bilivideo.com")) return null
-    if (newHost.isBlank()) return null
+    if (newHost.isBlank() || uri.rawPath.orEmpty().startsWith("/v1/resource/")) return null
 
     val scheme = uri.scheme ?: return null
     val userInfo = uri.rawUserInfo?.let { "$it@" }.orEmpty()
-    val port = if (uri.port >= 0) ":${uri.port}" else ""
+    val port = if (uri.port == 80 || uri.port == 443) ":${uri.port}" else ""
     val path = uri.rawPath.orEmpty()
     val query = uri.rawQuery?.let { "?$it" }.orEmpty()
     val fragment = uri.rawFragment?.let { "#$it" }.orEmpty()
