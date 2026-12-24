@@ -42,7 +42,7 @@ class TopCenterLine(controller: DanmakuController,
                 return false
             }
             mDrawingItems.clear()
-            mLayer.releaseItem(it)
+            clearRenderItem(it)
         }
         item.x = (width - item.width) / 2
         item.y = this.y
@@ -68,7 +68,7 @@ class TopCenterLine(controller: DanmakuController,
             }
             // remove items that has shown enough time
             if (item.showDuration >= mConfig.top.showTimeMax) {
-                mLayer.releaseItem(item)
+                clearRenderItem(item)
                 mDrawingItems.clear()
             }
         }

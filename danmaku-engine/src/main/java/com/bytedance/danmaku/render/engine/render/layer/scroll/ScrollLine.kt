@@ -81,7 +81,7 @@ class ScrollLine(controller: DanmakuController,
             while (iterator.hasNext()) {
                 val item = iterator.next()
                 if (item.x + item.width <= 0) {
-                    mLayer.releaseItem(item)
+                    clearRenderItem(item)
                     iterator.remove()
                 }
             }

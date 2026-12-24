@@ -72,8 +72,13 @@ internal class ByteDanceDanmakuEngine(
 
     override fun replaceWindow(window: DanmakuWindow, currentPositionMs: Long) {
         if (closed) return
+        val previousSize = currentItems.size
         currentItems.clear()
-        currentItems.addAll(window.items.sortedBy(DanmakuItem::showAtTime))
+        currentItems.addAll(window.items)
+        currentItems.sortBy(DanmakuItem::showAtTime)
+        if (currentItems.size < previousSize / 2) currentItems.trimToSize()
+        // Segment completion also replaces the window. Keep active lines until they expire.
+        controller.trimCachePool()
         replaceWindowCount++
         this.currentPositionMs = currentPositionMs.coerceAtLeast(0L)
         traceDanmakuEngineSection(TRACE_SET_DATA) {

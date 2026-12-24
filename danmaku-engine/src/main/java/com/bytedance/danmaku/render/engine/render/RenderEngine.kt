@@ -44,6 +44,7 @@ class RenderEngine(private val mController: DanmakuController) : ITouchDelegate 
     private var mWidth = 0
     private var mHeight = 0
     private var mSaveLayerValue = 0
+    private val mIncomingData = ArrayList<DanmakuData>()
     private val mDrawItems = ArrayList<DrawItem<DanmakuData>>()
     private val mDrawOrderComparator = compareBy<DrawItem<DanmakuData>>(
         { it.data?.drawOrder },
@@ -92,9 +93,17 @@ class RenderEngine(private val mController: DanmakuController) : ITouchDelegate 
     }
 
     fun addItems(playTime: Long, items: List<DanmakuData>) {
-        mRenderLayers.forEach { layer ->
-            items.filter { it.layerType == layer.getLayerType() }.takeIf { it.isNotEmpty() }?.let { list ->
-                layer.addItems(playTime, list.map { wrapData(layer, it) })
+        if (items.isEmpty()) return
+        for (layer in mRenderLayers) {
+            try {
+                for (data in items) {
+                    if (data.layerType == layer.getLayerType()) mIncomingData.add(data)
+                }
+                if (mIncomingData.isNotEmpty()) {
+                    layer.addData(playTime, mIncomingData) { wrapData(layer, it) }
+                }
+            } finally {
+                mIncomingData.clear()
             }
         }
     }
@@ -138,7 +147,11 @@ class RenderEngine(private val mController: DanmakuController) : ITouchDelegate 
         mDrawItems.clear()
     }
 
+    internal fun trimCachePool() = mDrawCachePool.trim()
+
     override fun findTouchTarget(event: MotionEvent): ITouchTarget? {
+        // Hit testing scans live lines, not all items in the six-minute source window.
+        if (onDrawingDanmakuCount > MAX_SYNCHRONOUS_DANMAKU_CLICK_ITEMS) return null
         mRenderLayers.asReversed().forEach { layer ->
             (layer as? ITouchDelegate)?.findTouchTarget(event)?.let {
                 return it
@@ -149,6 +162,7 @@ class RenderEngine(private val mController: DanmakuController) : ITouchDelegate 
 
     fun clear(layerType: Int = LAYER_TYPE_UNDEFINE) {
         if (layerType == LAYER_TYPE_UNDEFINE) {
+            onDrawingDanmakuCount = 0
             for (layer in mRenderLayers) {
                 layer.clear()
             }
@@ -170,3 +184,5 @@ class RenderEngine(private val mController: DanmakuController) : ITouchDelegate 
     }
 
 }
+
+private const val MAX_SYNCHRONOUS_DANMAKU_CLICK_ITEMS = 8_000

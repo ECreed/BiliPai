@@ -86,6 +86,8 @@ class DanmakuController(private var mDanmakuView: View): ConfigChangeListener, I
         clear()
     }
 
+    internal fun trimCachePool() = mRenderEngine.trimCachePool()
+
     /**
      * Simply clear the items on the screen,
      * and has no effect on the data set or timeline.

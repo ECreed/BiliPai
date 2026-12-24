@@ -31,6 +31,10 @@ class DrawCachePool : IDrawCachePool {
     private val mCachedPool = SparseArrayCompat<Pools.SimplePool<DrawItem<DanmakuData>>>()
     private val mFactoryMap = SparseArrayCompat<IDrawItemFactory>()
 
+    internal fun trim() {
+        mCachedPool.clear()
+    }
+
     fun registerFactory(factory: IDrawItemFactory) {
         mFactoryMap.put(factory.getDrawType(), factory)
     }

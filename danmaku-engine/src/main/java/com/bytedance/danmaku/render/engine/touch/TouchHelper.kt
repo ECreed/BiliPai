@@ -27,16 +27,13 @@ class TouchHelper {
     fun onTouchEvent(event: MotionEvent, delegate: ITouchDelegate): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                val target = delegate.findTouchTarget(event)
-                return if (target == null) false else {
-                    mCurrentTarget = target
-                    return true
-                }
+                mCurrentTarget = delegate.findTouchTarget(event)
+                return mCurrentTarget != null
             }
             MotionEvent.ACTION_MOVE -> {
                 return mCurrentTarget?.onTouchEvent(event) ?: false
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val handled = mCurrentTarget?.onTouchEvent(event) ?: false
                 mCurrentTarget = null
                 return handled

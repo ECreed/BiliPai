@@ -61,6 +61,7 @@ abstract class BaseRenderLine(private val mController: DanmakuController,
     }
 
     override fun clearRender() {
+        mCurrentTouchItem = null
         mDrawingItems.forEach {
             mLayer.releaseItem(it)
         }
@@ -69,6 +70,7 @@ abstract class BaseRenderLine(private val mController: DanmakuController,
 
     /** Release a single item while a custom line owns iterator removal. */
     protected fun clearRenderItem(item: DrawItem<DanmakuData>) {
+        if (mCurrentTouchItem === item) mCurrentTouchItem = null
         mLayer.releaseItem(item)
     }
 
@@ -85,7 +87,8 @@ abstract class BaseRenderLine(private val mController: DanmakuController,
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                mDrawingItems.asReversed().forEach { item ->
+                mCurrentTouchItem = null
+                for (item in mDrawingItems.descendingIterator()) {
                     if (event.x >= item.x && event.x <= item.x + item.width) {
                         mCurrentTouchItem = item
                         return true
@@ -93,14 +96,12 @@ abstract class BaseRenderLine(private val mController: DanmakuController,
                 }
             }
             MotionEvent.ACTION_UP -> {
-                mCurrentTouchItem?.let { item ->
-                    if (touchValidate(event, item)) {
-                        handleItemClick(item, event.x, event.y)
-                    }
-                    return true
-                }
+                val item = mCurrentTouchItem ?: return false
                 mCurrentTouchItem = null
+                if (touchValidate(event, item)) handleItemClick(item, event.x, event.y)
+                return true
             }
+            MotionEvent.ACTION_CANCEL -> mCurrentTouchItem = null
         }
         return false
     }
