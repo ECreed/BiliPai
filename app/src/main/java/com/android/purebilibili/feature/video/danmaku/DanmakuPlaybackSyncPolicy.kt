@@ -73,25 +73,17 @@ internal fun resolveDanmakuActionForIsPlayingChange(
     if (!isPlayerPlaying) return DanmakuSyncAction.PauseOnly
     // A normal pause/resume does not invalidate the loaded timeline. Re-anchoring the
     // engine clock is sufficient and preserves the currently visible render layers.
-    // Explicit seeks, buffering recovery and player/view replacement keep their hard
-    // resync paths because those events can invalidate the active window.
+    // Only a seek or changing the underlying timeline requires clearing the rendered items.
     return if (danmakuEnabled && hasData) DanmakuSyncAction.SoftResync else DanmakuSyncAction.None
 }
 
-/**
- * 弹幕数据就绪时的启动意图。
- *
- * 相关推荐/同页切集（含进入过渡动画）后，播放器往往先于弹幕网络请求开始播放：
- * `onIsPlayingChanged(true)` 可能在弹幕数据加载完成前到达，被 [resolveDanmakuActionForIsPlayingChange]
- * 的 None 分支（hasData=false）吃掉；若随后数据就绪时仅按 `isPlaying` 瞬时快照判断，
- * 引擎会停在 paused 且没有新的 isPlaying 事件恢复它（表现为弹幕开关显示「开」却无弹幕，
- * 需手动重开开关才显示）。因此数据就绪时应按「播放意图」（正在播放或即将播放）启动引擎，
- * 由后续 drift sync / buffering HardResync 校正缓冲造成的少量时间线偏差。
- */
+// Keep the pending play intent on attach, but never let a late segment advance past
+// the frozen video clock. onIsPlayingChanged(true) resumes both clocks together.
 internal fun shouldStartDanmakuOnDataReady(
     isPlaying: Boolean,
-    playWhenReady: Boolean
-): Boolean = isPlaying || playWhenReady
+    playWhenReady: Boolean,
+    isBuffering: Boolean = false
+): Boolean = !isBuffering && (isPlaying || playWhenReady)
 
 /**
  * Network loading is asynchronous, so the position captured when an episode request starts can
@@ -132,25 +124,14 @@ internal fun resolveExplicitSeekStartedPlaybackAfterSyncAction(
     }
 }
 
-internal fun resolveDanmakuActionForPlaybackState(
-    playbackState: Int,
-    isPlayerPlaying: Boolean,
-    danmakuEnabled: Boolean,
-    hasData: Boolean,
-    resumedFromBuffering: Boolean
-): DanmakuSyncAction {
-    return when (playbackState) {
-        androidx.media3.common.Player.STATE_BUFFERING -> DanmakuSyncAction.PauseOnly
+// Media3 also sends onIsPlayingChanged(true) on resume. STATE_READY must not
+// clear the render layer or restart the same clock a second time.
+internal fun resolveDanmakuActionForPlaybackState(playbackState: Int): DanmakuSyncAction =
+    when (playbackState) {
+        androidx.media3.common.Player.STATE_BUFFERING,
         androidx.media3.common.Player.STATE_ENDED -> DanmakuSyncAction.PauseOnly
-        androidx.media3.common.Player.STATE_READY ->
-            if (resumedFromBuffering && isPlayerPlaying && danmakuEnabled && hasData) {
-                DanmakuSyncAction.HardResync
-            } else {
-                DanmakuSyncAction.None
-            }
         else -> DanmakuSyncAction.None
     }
-}
 
 internal fun resolveDanmakuActionForPositionDiscontinuity(
     reason: Int,
@@ -171,11 +152,11 @@ internal fun resolveDanmakuActionForForegroundRecovery(
     hasData: Boolean
 ): DanmakuSyncAction {
     if (!danmakuEnabled || !hasData) return DanmakuSyncAction.None
-    if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+    if (resolveDanmakuActionForPlaybackState(playbackState) == DanmakuSyncAction.PauseOnly) {
         return DanmakuSyncAction.PauseOnly
     }
     return if (playWhenReady || isPlayerPlaying) {
-        DanmakuSyncAction.HardResync
+        DanmakuSyncAction.SoftResync
     } else {
         DanmakuSyncAction.None
     }
@@ -204,7 +185,7 @@ internal fun resolveDanmakuGuardAction(
     if (!danmakuEnabled || !isPlaying || !hasData) return DanmakuSyncAction.None
     if (!shouldScheduleDanmakuDriftCorrection(videoSpeed, tickCount)) return DanmakuSyncAction.None
     // Periodic health checks must never clear the active render layers. Explicit seeks,
-    // buffering recovery and view replacement still use HardResync at their event boundaries.
+    // explicit seeks and view replacement still use HardResync at their event boundaries.
     return DanmakuSyncAction.SoftResync
 }
 

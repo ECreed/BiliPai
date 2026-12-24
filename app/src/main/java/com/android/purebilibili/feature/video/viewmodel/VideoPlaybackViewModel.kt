@@ -143,7 +143,7 @@ import com.android.purebilibili.feature.video.subtitle.normalizeBilibiliSubtitle
 import com.android.purebilibili.feature.video.subtitle.resolveDefaultSubtitleLanguages
 
 private const val PLAYBACK_CDN_FIRST_FRAME_FALLBACK_TIMEOUT_MS = 2_500L
-private const val PLAYBACK_STALL_RECOVERY_TIMEOUT_MS = 10_000L
+private const val PLAYBACK_STALL_RECOVERY_TIMEOUT_MS = 3_000L
 
 internal data class PlaybackStallRecoveryDecision(
     val nextCdnIndex: Int? = null
@@ -155,19 +155,19 @@ internal fun resolvePlaybackStallRecoveryDecision(
     playbackState: Int,
     playWhenReady: Boolean,
     firstFrameRendered: Boolean,
-    forwardBufferDurationMs: Long,
+    bufferAdvanced: Boolean,
     currentCdnIndex: Int,
     cdnCandidateCount: Int,
     attemptedCdnIndexes: Set<Int>,
-    usesAdaptivePlayback: Boolean
+    adaptiveVideoTrackCount: Int
 ): PlaybackStallRecoveryDecision {
     if (
         playbackState != Player.STATE_BUFFERING ||
         !playWhenReady ||
         !firstFrameRendered ||
-        forwardBufferDurationMs > 0L ||
+        bufferAdvanced ||
         cdnCandidateCount <= 1 ||
-        usesAdaptivePlayback
+        adaptiveVideoTrackCount > 1
     ) {
         return PlaybackStallRecoveryDecision()
     }
@@ -2333,7 +2333,7 @@ class VideoPlaybackViewModel : ViewModel() {
     }
 
     private fun schedulePlaybackStallRecovery() {
-        if (exoPlayer == null) return
+        val observedPlayer = exoPlayer ?: return
         val current = _uiState.value as? VideoPlaybackUiState.Success ?: return
         val mediaKey = "${current.info.bvid}:${current.info.cid}"
         if (playbackStallRecoveryMediaKey != mediaKey) {
@@ -2342,37 +2342,56 @@ class VideoPlaybackViewModel : ViewModel() {
         }
         if (playbackStallRecoveryJob?.isActive == true) return
 
+        if (!playbackStallRecoveryFirstFrameRendered || !observedPlayer.playWhenReady ||
+            current.allVideoUrls.size < 2
+        ) return
         playbackStallRecoveryJob = viewModelScope.launch {
-            delay(PLAYBACK_STALL_RECOVERY_TIMEOUT_MS)
-            val latestPlayer = exoPlayer ?: return@launch
-            val latest = _uiState.value as? VideoPlaybackUiState.Success ?: return@launch
-            if ("${latest.info.bvid}:${latest.info.cid}" != playbackStallRecoveryMediaKey) {
+            // A partial buffer can be stuck for an entire socket timeout. Only
+            // abandon this URL after a full interval without playback or load progress.
+            var buffered = observedPlayer.bufferedPosition
+            var position = observedPlayer.currentPosition
+            while (true) {
+                delay(PLAYBACK_STALL_RECOVERY_TIMEOUT_MS)
+                val latestPlayer = exoPlayer ?: return@launch
+                val latest = _uiState.value as? VideoPlaybackUiState.Success ?: return@launch
+                if (latestPlayer !== observedPlayer || latest.playUrl != current.playUrl ||
+                    latest.currentCdnIndex != current.currentCdnIndex ||
+                    latest.info.bvid != current.info.bvid || latest.info.cid != current.info.cid ||
+                    latestPlayer.playbackState != Player.STATE_BUFFERING || !latestPlayer.playWhenReady
+                ) return@launch
+
+                val progress = latestPlayer.bufferedPosition > buffered || latestPlayer.currentPosition != position
+                val decision = resolvePlaybackStallRecoveryDecision(
+                    playbackState = latestPlayer.playbackState,
+                    playWhenReady = latestPlayer.playWhenReady,
+                    firstFrameRendered = playbackStallRecoveryFirstFrameRendered,
+                    bufferAdvanced = progress,
+                    currentCdnIndex = latest.currentCdnIndex,
+                    cdnCandidateCount = latest.allVideoUrls.size,
+                    attemptedCdnIndexes = attemptedPlaybackStallRecoveryCdnIndexes,
+                    // Highest-only AUTO produces a single track. It cannot switch CDN by itself.
+                    adaptiveVideoTrackCount = if (latest.playbackQualityMode == PlaybackQualityMode.AUTO) {
+                        latest.adaptiveDashSource?.videoTracks?.size ?: 0
+                    } else 0
+                )
+                if (progress) {
+                    buffered = latestPlayer.bufferedPosition
+                    position = latestPlayer.currentPosition
+                    continue
+                }
+                val nextCdnIndex = decision.nextCdnIndex ?: return@launch
+                attemptedPlaybackStallRecoveryCdnIndexes += latest.currentCdnIndex
+                attemptedPlaybackStallRecoveryCdnIndexes += nextCdnIndex
+                playbackStallRecoveryJob = null
+                Logger.w(
+                    "PlayerVM",
+                    "Playback stall recovery: media=$playbackStallRecoveryMediaKey, " +
+                        "cdn=${latest.currentCdnIndex + 1}->${nextCdnIndex + 1}, " +
+                        "position=${latestPlayer.currentPosition}"
+                )
+                switchCdnTo(nextCdnIndex)
                 return@launch
             }
-
-            attemptedPlaybackStallRecoveryCdnIndexes += latest.currentCdnIndex
-            val decision = resolvePlaybackStallRecoveryDecision(
-                playbackState = latestPlayer.playbackState,
-                playWhenReady = latestPlayer.playWhenReady,
-                firstFrameRendered = playbackStallRecoveryFirstFrameRendered,
-                forwardBufferDurationMs = (latestPlayer.bufferedPosition - latestPlayer.currentPosition)
-                    .coerceAtLeast(0L),
-                currentCdnIndex = latest.currentCdnIndex,
-                cdnCandidateCount = latest.allVideoUrls.size,
-                attemptedCdnIndexes = attemptedPlaybackStallRecoveryCdnIndexes,
-                usesAdaptivePlayback = latest.playbackQualityMode == PlaybackQualityMode.AUTO &&
-                    latest.adaptiveDashSource != null
-            )
-            val nextCdnIndex = decision.nextCdnIndex ?: return@launch
-            attemptedPlaybackStallRecoveryCdnIndexes += nextCdnIndex
-            playbackStallRecoveryJob = null
-            Logger.w(
-                "PlayerVM",
-                "Playback stall recovery: media=$playbackStallRecoveryMediaKey, " +
-                    "cdn=${latest.currentCdnIndex + 1}->${nextCdnIndex + 1}, " +
-                    "position=${latestPlayer.currentPosition}"
-            )
-            switchCdnTo(nextCdnIndex)
         }
     }
 
@@ -4013,7 +4032,7 @@ class VideoPlaybackViewModel : ViewModel() {
         // 计算下一个 CDN 索引（循环）
         val nextIndex = (current.currentCdnIndex + 1) % current.cdnCount
         val nextVideoUrl = current.allVideoUrls.getOrNull(nextIndex) ?: return
-        val nextAudioUrl = current.allAudioUrls.getOrNull(nextIndex)
+        val nextAudioUrl = current.allAudioUrls.getOrNull(nextIndex)?.takeIf { it.isNotBlank() } ?: current.audioUrl
         
         val currentPos = exoPlayer?.currentPosition ?: 0L
         val playWhenReadyAfterSwitch = exoPlayer?.let { player ->
@@ -4061,7 +4080,7 @@ class VideoPlaybackViewModel : ViewModel() {
         }
         
         val nextVideoUrl = current.allVideoUrls.getOrNull(index) ?: return
-        val nextAudioUrl = current.allAudioUrls.getOrNull(index)
+        val nextAudioUrl = current.allAudioUrls.getOrNull(index)?.takeIf { it.isNotBlank() } ?: current.audioUrl
         
         val currentPos = exoPlayer?.currentPosition ?: 0L
         val playWhenReadyAfterSwitch = exoPlayer?.let { player ->

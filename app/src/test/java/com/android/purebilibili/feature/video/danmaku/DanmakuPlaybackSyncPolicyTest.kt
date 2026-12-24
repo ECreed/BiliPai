@@ -134,8 +134,7 @@ class DanmakuPlaybackSyncPolicyTest {
                 playWhenReady = false
             )
         )
-        // 缓冲中但即将播放（相关推荐/切集后数据先就绪、播放器后开始）：必须启动，
-        // 否则 onIsPlayingChanged(true) 事件已在数据加载完成前被 None 分支吃掉时引擎停在 paused。
+        // 已有播放意图且未在缓冲时，允许先装填再校时。
         assertTrue(
             shouldStartDanmakuOnDataReady(
                 isPlaying = false,

@@ -8,6 +8,7 @@ import com.bytedance.danmaku.render.engine.render.draw.mask.MaskData
 import com.bytedance.danmaku.render.engine.render.draw.text.TextData
 import com.bytedance.danmaku.render.engine.touch.IItemClickListener
 import com.bytedance.danmaku.render.engine.utils.LAYER_TYPE_BOTTOM_CENTER
+import com.bytedance.danmaku.render.engine.utils.LAYER_TYPE_MASK
 import com.bytedance.danmaku.render.engine.utils.LAYER_TYPE_SCROLL
 import com.bytedance.danmaku.render.engine.utils.LAYER_TYPE_TOP_CENTER
 
@@ -86,13 +87,13 @@ internal class ByteDanceDanmakuEngine(
         currentMaskFrames.addAll(frames.sortedBy(DanmakuMaskFrame::startTimeMs))
         this.currentPositionMs = currentPositionMs.coerceAtLeast(0L)
         val shouldResume = playbackState == DanmakuPlaybackState.PLAYING
-        controller.pause()
-        controller.clear()
+        // Mask refresh is independent of the scrolling and pinned render layers.
+        controller.clear(LAYER_TYPE_MASK)
         traceDanmakuEngineSection(TRACE_SET_DATA) {
             controller.setData(buildEngineTimeline(), this.currentPositionMs)
         }
-        controller.start(this.currentPositionMs)
         if (!shouldResume) controller.pause()
+        view.invalidate()
     }
 
     override fun append(items: List<DanmakuItem>) {

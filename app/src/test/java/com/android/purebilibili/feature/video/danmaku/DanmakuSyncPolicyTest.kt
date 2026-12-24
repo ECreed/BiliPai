@@ -33,17 +33,10 @@ class DanmakuSyncPolicyTest {
     }
 
     @Test
-    fun playbackState_readyAfterBuffering_usesHardResyncInsteadOfSoftStart() {
-        assertEquals(
-            DanmakuSyncAction.HardResync,
-            resolveDanmakuActionForPlaybackState(
-                playbackState = Player.STATE_READY,
-                isPlayerPlaying = true,
-                danmakuEnabled = true,
-                hasData = true,
-                resumedFromBuffering = true
-            )
-        )
+    fun bufferingHoldsVisibleItemsUntilThePlayingCallbackResumesTheClock() {
+        assertEquals(DanmakuSyncAction.PauseOnly, resolveDanmakuActionForPlaybackState(Player.STATE_BUFFERING))
+        assertFalse(shouldStartDanmakuOnDataReady(isPlaying = false, playWhenReady = true, isBuffering = true))
+        assertEquals(DanmakuSyncAction.None, resolveDanmakuActionForPlaybackState(Player.STATE_READY))
     }
 
     @Test
@@ -58,9 +51,9 @@ class DanmakuSyncPolicyTest {
     }
 
     @Test
-    fun foregroundRecovery_resyncsActivePlaybackSession() {
+    fun foregroundRecovery_preservesActiveRenderLayers() {
         assertEquals(
-            DanmakuSyncAction.HardResync,
+            DanmakuSyncAction.SoftResync,
             resolveDanmakuActionForForegroundRecovery(
                 playWhenReady = true,
                 isPlayerPlaying = false,

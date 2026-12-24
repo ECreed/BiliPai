@@ -32,11 +32,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.LoadControl
-import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.TrackGroupArray
-import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -49,7 +45,6 @@ import com.android.purebilibili.core.player.PlaybackMediaCache
 import com.android.purebilibili.core.player.PlayerVolumeController
 import com.android.purebilibili.core.util.FormatUtils
 import com.android.purebilibili.core.util.Logger
-import com.android.purebilibili.core.util.NetworkUtils
 import com.android.purebilibili.core.store.SettingsManager
 import com.android.purebilibili.core.store.PlaybackCompletionBehavior
 import com.android.purebilibili.feature.video.playback.policy.resolvePlaybackWakeMode
@@ -84,103 +79,17 @@ internal data class PlayerBufferPolicy(
     val minBufferMs: Int,
     val maxBufferMs: Int,
     val bufferForPlaybackMs: Int,
-    val bufferForPlaybackAfterRebufferMs: Int,
-    /** Keep the initial part of a video close to the viewer's actual progress. */
-    val earlyPlaybackMaxBufferMs: Int
+    val bufferForPlaybackAfterRebufferMs: Int
 )
 
-internal fun resolvePlayerBufferPolicy(isOnWifi: Boolean): PlayerBufferPolicy {
-    return if (isOnWifi) {
-        PlayerBufferPolicy(
-            minBufferMs = 10000,
-            maxBufferMs = 40000,
-            bufferForPlaybackMs = 700,
-            bufferForPlaybackAfterRebufferMs = 1400,
-            earlyPlaybackMaxBufferMs = 2000
-        )
-    } else {
-        PlayerBufferPolicy(
-            minBufferMs = 12000,
-            maxBufferMs = 45000,
-            bufferForPlaybackMs = 1000,
-            bufferForPlaybackAfterRebufferMs = 2200,
-            earlyPlaybackMaxBufferMs = 2000
-        )
-    }
-}
-
-/**
- * Avoid downloading far ahead until the viewer has committed to the first quarter of a VOD.
- *
- * Streams and media periods with an unknown duration keep the regular load-control behavior.
- */
-internal fun shouldLimitEarlyPlaybackBuffer(
-    playbackPositionUs: Long,
-    mediaPeriodDurationUs: Long
-): Boolean {
-    if (playbackPositionUs < 0L || mediaPeriodDurationUs <= 0L) return false
-    return playbackPositionUs < mediaPeriodDurationUs / 4L
-}
-
-/**
- * [DefaultLoadControl] has static duration thresholds. This wrapper caps only the forward
- * buffer for the first quarter, then delegates to the regular fast-buffering policy.
- */
-private class FirstQuarterAwareLoadControl(
-    private val delegate: LoadControl,
-    private val earlyPlaybackMaxBufferMs: Int
-) : LoadControl by delegate {
-    private val period = androidx.media3.common.Timeline.Period()
-
-    // Kotlin interface delegation does not forward Java default methods. Media3 invokes these
-    // PlayerId-based overloads directly, so forward them explicitly instead of falling back to
-    // the deprecated defaults that throw "not implemented".
-    override fun onPrepared(playerId: PlayerId) {
-        delegate.onPrepared(playerId)
-    }
-
-    override fun onTracksSelected(
-        parameters: LoadControl.Parameters,
-        trackGroups: TrackGroupArray,
-        trackSelections: Array<ExoTrackSelection?>
-    ) {
-        delegate.onTracksSelected(parameters, trackGroups, trackSelections)
-    }
-
-    override fun onStopped(playerId: PlayerId) {
-        delegate.onStopped(playerId)
-    }
-
-    override fun onReleased(playerId: PlayerId) {
-        delegate.onReleased(playerId)
-    }
-
-    override fun getBackBufferDurationUs(playerId: PlayerId): Long =
-        delegate.getBackBufferDurationUs(playerId)
-
-    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
-        delegate.retainBackBufferFromKeyframe(playerId)
-
-    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
-        val periodDurationUs = runCatching {
-            parameters.timeline
-                .getPeriodByUid(parameters.mediaPeriodId.periodUid, period)
-                .durationUs
-        }.getOrDefault(C.TIME_UNSET)
-        val limitEarlyBuffer = shouldLimitEarlyPlaybackBuffer(
-            playbackPositionUs = parameters.playbackPositionUs,
-            mediaPeriodDurationUs = periodDurationUs
-        )
-        return if (limitEarlyBuffer) {
-            parameters.bufferedDurationUs < earlyPlaybackMaxBufferMs * 1_000L
-        } else {
-            delegate.shouldContinueLoading(parameters)
-        }
-    }
-
-    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
-        delegate.shouldStartPlayback(parameters)
-}
+// Start promptly, then build the same reserve from the first frame on every network.
+// A rebuffer must not restart with less than a couple of seconds of playable media.
+internal val playerBufferPolicy = PlayerBufferPolicy(
+    minBufferMs = 15_000,
+    maxBufferMs = 45_000,
+    bufferForPlaybackMs = 700,
+    bufferForPlaybackAfterRebufferMs = 2_500
+)
 
 internal fun shouldReuseMiniPlayerAtEntry(
     isMiniPlayerActive: Boolean,
@@ -1007,14 +916,11 @@ fun rememberVideoPlayerState(
             val miniPlayerMode = SettingsManager.getMiniPlayerModeSync(context)
             val stopPlaybackOnExit = SettingsManager.getStopPlaybackOnExitSync(context)
             val audioFocusEnabled = SettingsManager.getAudioFocusEnabledSync(context)
-            val bufferPolicy = resolvePlayerBufferPolicy(
-                isOnWifi = NetworkUtils.isWifi(context)
-            )
+            val bufferPolicy = playerBufferPolicy
             Logger.d(
                 "VideoPlayerState",
                 "🎬 BufferPolicy: min=${bufferPolicy.minBufferMs}, max=${bufferPolicy.maxBufferMs}, " +
-                    "start=${bufferPolicy.bufferForPlaybackMs}, rebuffer=${bufferPolicy.bufferForPlaybackAfterRebufferMs}, " +
-                    "firstQuarterMax=${bufferPolicy.earlyPlaybackMaxBufferMs}"
+                    "start=${bufferPolicy.bufferForPlaybackMs}, rebuffer=${bufferPolicy.bufferForPlaybackAfterRebufferMs}"
             )
 
             //  根据设置选择 RenderersFactory
@@ -1032,20 +938,16 @@ fun rememberVideoPlayerState(
             ExoPlayer.Builder(context)
                 .setRenderersFactory(renderersFactory)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-                // 前 1/4 仅保留很短的前向缓冲，确认继续观看后再按常规策略快速预缓冲。
                 .setLoadControl(
-                    FirstQuarterAwareLoadControl(
-                        delegate = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                            .setBufferDurationsMs(
-                                bufferPolicy.minBufferMs,
-                                bufferPolicy.maxBufferMs,
-                                bufferPolicy.bufferForPlaybackMs,
-                                bufferPolicy.bufferForPlaybackAfterRebufferMs
-                            )
-                            .setPrioritizeTimeOverSizeThresholds(true)
-                            .build(),
-                        earlyPlaybackMaxBufferMs = bufferPolicy.earlyPlaybackMaxBufferMs
-                    )
+                    androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(
+                            bufferPolicy.minBufferMs,
+                            bufferPolicy.maxBufferMs,
+                            bufferPolicy.bufferForPlaybackMs,
+                            bufferPolicy.bufferForPlaybackAfterRebufferMs
+                        )
+                        .setPrioritizeTimeOverSizeThresholds(true)
+                        .build()
                 )
                 //  [性能优化] 快速 Seek：跳转到最近的关键帧而非精确位置
                 .setSeekParameters(

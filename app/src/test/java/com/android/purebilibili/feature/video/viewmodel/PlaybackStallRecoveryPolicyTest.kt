@@ -14,11 +14,11 @@ class PlaybackStallRecoveryPolicyTest {
             playbackState = Player.STATE_BUFFERING,
             playWhenReady = true,
             firstFrameRendered = true,
-            forwardBufferDurationMs = 0L,
+            bufferAdvanced = false,
             currentCdnIndex = 0,
             cdnCandidateCount = 3,
             attemptedCdnIndexes = setOf(0),
-            usesAdaptivePlayback = false
+            adaptiveVideoTrackCount = 0
         )
 
         assertTrue(decision.shouldSwitchCdn)
@@ -31,11 +31,11 @@ class PlaybackStallRecoveryPolicyTest {
             playbackState = Player.STATE_BUFFERING,
             playWhenReady = true,
             firstFrameRendered = true,
-            forwardBufferDurationMs = 0L,
+            bufferAdvanced = false,
             currentCdnIndex = 1,
             cdnCandidateCount = 3,
             attemptedCdnIndexes = setOf(0, 1),
-            usesAdaptivePlayback = false
+            adaptiveVideoTrackCount = 0
         )
 
         assertEquals(2, decision.nextCdnIndex)
@@ -44,34 +44,34 @@ class PlaybackStallRecoveryPolicyTest {
                 playbackState = Player.STATE_BUFFERING,
                 playWhenReady = true,
                 firstFrameRendered = true,
-                forwardBufferDurationMs = 0L,
+                bufferAdvanced = false,
                 currentCdnIndex = 2,
                 cdnCandidateCount = 3,
                 attemptedCdnIndexes = setOf(0, 1, 2),
-                usesAdaptivePlayback = false
+                adaptiveVideoTrackCount = 0
             ).shouldSwitchCdn
         )
     }
 
     @Test
-    fun `ready paused ended or buffered playback does not recover`() {
-        val common = { state: Int, playWhenReady: Boolean, forwardBufferMs: Long ->
+    fun `ready paused ended or still loading playback does not switch CDN`() {
+        val common = { state: Int, playWhenReady: Boolean, bufferAdvanced: Boolean ->
             resolvePlaybackStallRecoveryDecision(
                 playbackState = state,
                 playWhenReady = playWhenReady,
                 firstFrameRendered = true,
-                forwardBufferDurationMs = forwardBufferMs,
+                bufferAdvanced = bufferAdvanced,
                 currentCdnIndex = 0,
                 cdnCandidateCount = 2,
                 attemptedCdnIndexes = setOf(0),
-                usesAdaptivePlayback = false
+                adaptiveVideoTrackCount = 0
             )
         }
 
-        assertFalse(common(Player.STATE_READY, true, 0L).shouldSwitchCdn)
-        assertFalse(common(Player.STATE_BUFFERING, false, 0L).shouldSwitchCdn)
-        assertFalse(common(Player.STATE_ENDED, true, 0L).shouldSwitchCdn)
-        assertFalse(common(Player.STATE_BUFFERING, true, 1L).shouldSwitchCdn)
+        assertFalse(common(Player.STATE_READY, true, false).shouldSwitchCdn)
+        assertFalse(common(Player.STATE_BUFFERING, false, false).shouldSwitchCdn)
+        assertFalse(common(Player.STATE_ENDED, true, false).shouldSwitchCdn)
+        assertFalse(common(Player.STATE_BUFFERING, true, true).shouldSwitchCdn)
     }
 
     @Test
@@ -81,11 +81,11 @@ class PlaybackStallRecoveryPolicyTest {
                 playbackState = Player.STATE_BUFFERING,
                 playWhenReady = true,
                 firstFrameRendered = false,
-                forwardBufferDurationMs = 0L,
+                bufferAdvanced = false,
                 currentCdnIndex = 0,
                 cdnCandidateCount = 2,
                 attemptedCdnIndexes = setOf(0),
-                usesAdaptivePlayback = false
+                adaptiveVideoTrackCount = 0
             ).shouldSwitchCdn
         )
         assertFalse(
@@ -93,39 +93,39 @@ class PlaybackStallRecoveryPolicyTest {
                 playbackState = Player.STATE_BUFFERING,
                 playWhenReady = true,
                 firstFrameRendered = true,
-                forwardBufferDurationMs = 0L,
+                bufferAdvanced = false,
                 currentCdnIndex = 0,
                 cdnCandidateCount = 1,
                 attemptedCdnIndexes = setOf(0),
-                usesAdaptivePlayback = false
+                adaptiveVideoTrackCount = 0
             ).shouldSwitchCdn
         )
     }
 
     @Test
-    fun `AUTO adaptive playback remains with Media3 while locked quality can switch CDN`() {
+    fun `multi track AUTO remains with Media3 but highest only AUTO can switch CDN`() {
         val adaptive = resolvePlaybackStallRecoveryDecision(
             playbackState = Player.STATE_BUFFERING,
             playWhenReady = true,
             firstFrameRendered = true,
-            forwardBufferDurationMs = 0L,
+            bufferAdvanced = false,
             currentCdnIndex = 0,
             cdnCandidateCount = 2,
             attemptedCdnIndexes = setOf(0),
-            usesAdaptivePlayback = true
+            adaptiveVideoTrackCount = 2
         )
-        val locked = resolvePlaybackStallRecoveryDecision(
+        val singleTrack = resolvePlaybackStallRecoveryDecision(
             playbackState = Player.STATE_BUFFERING,
             playWhenReady = true,
             firstFrameRendered = true,
-            forwardBufferDurationMs = 0L,
+            bufferAdvanced = false,
             currentCdnIndex = 0,
             cdnCandidateCount = 2,
             attemptedCdnIndexes = setOf(0),
-            usesAdaptivePlayback = false
+            adaptiveVideoTrackCount = 1
         )
 
         assertFalse(adaptive.shouldSwitchCdn)
-        assertEquals(1, locked.nextCdnIndex)
+        assertEquals(1, singleTrack.nextCdnIndex)
     }
 }

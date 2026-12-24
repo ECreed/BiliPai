@@ -133,6 +133,7 @@ class DanmakuManager private constructor(
     private var totalSegmentCount: Int = 1
     private val parsedSegments = LinkedHashMap<Int, ParsedDanmaku>()
     private var activeSegmentIndices: List<Int> = emptyList()
+    private var retriedMissingAnchor = 0
     private var specialDanmaku: ParsedDanmaku = ParsedDanmaku(emptyList(), emptyList())
     private var localSegmentPaths: List<String> = emptyList()
     private var isLocalSegmentSession: Boolean = false
@@ -157,7 +158,6 @@ class DanmakuManager private constructor(
     private var lastDanmakuPluginUpdateToken: Long = 0L
     private var currentFaceAwareBand: DanmakuDisplayBand? = null
     private val faceBandStabilizer = FaceOcclusionBandStabilizer()
-    private var wasBufferingWhilePlaying = false
     
     // 配置
     val config = DanmakuConfig()
@@ -506,7 +506,8 @@ class DanmakuManager private constructor(
             positionMs = player?.currentPosition ?: 0L,
             shouldPlay = shouldStartDanmakuOnDataReady(
                 isPlaying = player?.isPlaying == true,
-                playWhenReady = player?.playWhenReady == true
+                playWhenReady = player?.playWhenReady == true,
+                isBuffering = player?.playbackState == Player.STATE_BUFFERING
             ),
             invalidateView = true,
             reason = reason,
@@ -552,6 +553,8 @@ class DanmakuManager private constructor(
         }
         if (shouldPlay && config.isEnabled) {
             isPlaying = true
+            // Playback may have started before the first danmaku request completed.
+            if (syncJob?.isActive != true) startDriftSync()
         } else {
             ctrl.pause()
             isPlaying = false
@@ -1070,7 +1073,8 @@ class DanmakuManager private constructor(
                         positionMs = currentPos,
                         shouldPlay = shouldStartDanmakuOnDataReady(
                             isPlaying = player?.isPlaying == true,
-                            playWhenReady = player?.playWhenReady == true
+                            playWhenReady = player?.playWhenReady == true,
+                            isBuffering = player?.playbackState == Player.STATE_BUFFERING
                         ),
                         reason = "config:$reason"
                     )
@@ -1315,6 +1319,11 @@ class DanmakuManager private constructor(
                             DanmakuSyncAction.None,
                             DanmakuSyncAction.PauseOnly -> Unit
                         }
+                        // A continuous watch does not generate a seek discontinuity.
+                        // Advance the six-minute window off the existing playback clock.
+                        if (!isLoading && loadJob?.isActive != true && windowLoadJob?.isActive != true) {
+                            requestSegmentWindow(playerPos, "playback_progress", allowMissingRetry = true)
+                        }
                         requestWebMaskWindow(playerPos)
                         Log.d(
                             TAG,
@@ -1391,7 +1400,6 @@ class DanmakuManager private constructor(
                             }
                         }
                         isPlaying = true
-                        wasBufferingWhilePlaying = false
                         startDriftSync()
                         if (shouldSuppressResync) {
                             clearExplicitSeekResyncMarker()
@@ -1399,8 +1407,7 @@ class DanmakuManager private constructor(
                         Log.w(TAG, " Danmaku HARD RESYNC at ${position}ms with frame sync")
                     }
                     DanmakuSyncAction.PauseOnly -> {
-                        // 暂停保留当前渲染层，普通恢复走 soft resync；若这是 seek/缓冲链路，
-                        // 对应的 discontinuity / STATE_READY 事件仍会执行 hard resync。
+                        // 暂停和缓冲均保留当前渲染层，真正的跳转由 discontinuity 处理。
                         lastExplicitSeekStartedPlayback =
                             resolveExplicitSeekStartedPlaybackAfterSyncAction(
                                 explicitSeekStartedPlayback = lastExplicitSeekStartedPlayback,
@@ -1424,7 +1431,6 @@ class DanmakuManager private constructor(
                             reason = "is_playing_resume"
                         )
                         isPlaying = true
-                        wasBufferingWhilePlaying = false
                         clearExplicitSeekResyncMarker()
                         startDriftSync()
                         Log.w(TAG, " Danmaku SOFT RESUME at ${position}ms")
@@ -1434,65 +1440,14 @@ class DanmakuManager private constructor(
             
             override fun onPlaybackStateChanged(playbackState: Int) {
                 Log.d(TAG, " onPlaybackStateChanged: state=$playbackState")
-                val syncAction = resolveDanmakuActionForPlaybackState(
-                    playbackState = playbackState,
-                    isPlayerPlaying = exoPlayer.isPlaying,
-                    danmakuEnabled = config.isEnabled,
-                    hasData = cachedDanmakuList != null,
-                    resumedFromBuffering = wasBufferingWhilePlaying
-                )
-                when (syncAction) {
-                    DanmakuSyncAction.HardResync -> {
-                        val position = exoPlayer.currentPosition
-                        val shouldSuppressResync = shouldSuppressFollowupHardResync(position)
-                        cachedDanmakuList?.let { list ->
-                            if (shouldSuppressResync) {
-                                Log.w(TAG, " Skip duplicate danmaku hard resync after explicit seek at ${position}ms (state_ready_resume)")
-                            } else {
-                                resyncDanmakuTimeline(
-                                    list = list,
-                                    positionMs = position,
-                                    shouldPlay = true,
-                                    reason = "state_ready_resume"
-                                )
-                            }
-                        }
-                        isPlaying = true
-                        wasBufferingWhilePlaying = false
-                        startDriftSync()
-                        if (shouldSuppressResync) {
-                            clearExplicitSeekResyncMarker()
-                        }
-                    }
-                    DanmakuSyncAction.PauseOnly -> {
-                        lastExplicitSeekStartedPlayback =
-                            resolveExplicitSeekStartedPlaybackAfterSyncAction(
-                                explicitSeekStartedPlayback = lastExplicitSeekStartedPlayback,
-                                action = syncAction
-                            )
-                        if (playbackState == Player.STATE_BUFFERING) {
-                            wasBufferingWhilePlaying = isPlaying
-                        } else {
-                            wasBufferingWhilePlaying = false
-                        }
-                        controller?.pause()
-                        if (playbackState == Player.STATE_ENDED) {
-                            isPlaying = false
-                            stopDriftSync()
-                        }
-                        if (playbackState == Player.STATE_BUFFERING) {
-                            Log.d(TAG, " Buffering, danmaku paused")
-                        }
-                    }
-                    DanmakuSyncAction.None -> {
-                        if (playbackState != Player.STATE_BUFFERING) {
-                            wasBufferingWhilePlaying = false
-                        }
-                    }
-                    DanmakuSyncAction.SoftResync -> Unit
+                if (resolveDanmakuActionForPlaybackState(playbackState) == DanmakuSyncAction.PauseOnly) {
+                    lastExplicitSeekStartedPlayback = false
+                    controller?.pause()
+                    isPlaying = false
+                    stopDriftSync()
                 }
             }
-            
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
@@ -1583,7 +1538,6 @@ class DanmakuManager private constructor(
         playerAttachmentCount = 0
         stopDriftSync()
         isPlaying = false
-        wasBufferingWhilePlaying = false
         clearExplicitSeekResyncMarker()
         Log.d(TAG, "detachPlayer: detached player=${exoPlayer.hashCode()}")
     }
@@ -1611,19 +1565,16 @@ class DanmakuManager private constructor(
             }
         }
         
-        // 如果是同一个 cid 且已有缓存数据，直接使用（横竖屏切换场景）
+        // 同一播放器换线或重组不需要清屏。新视图仍由 attach 路径装填时间线。
         if (cid == cachedCid && cachedDanmakuList != null) {
             val currentPos = player?.currentPosition ?: 0L
             Log.w(TAG, " Using cached danmaku list (${cachedDanmakuList!!.size} items) for cid=$cid, position=${currentPos}ms")
 
-            //  [修复] 显式重同步要先 pause 再 start，避免引擎在播放中忽略 start()
-            resyncDanmakuTimeline(
-                list = cachedDanmakuList!!,
-                positionMs = currentPos,
-                shouldPlay = player?.isPlaying == true,
-                reason = "load_cached"
-            )
-            Log.w(TAG, " Cached data: setData(0) + start(${currentPos}ms)")
+            if (controller != null && timelineSyncedController === controller && !pendingTimelineResync) {
+                softResyncDanmakuTimeline(currentPos, player?.isPlaying == true, reason = "load_cached")
+            } else {
+                reapplyCachedDanmakuToCurrentControllerIfNeeded(null, "load_cached")
+            }
             return
         }
         
@@ -1643,6 +1594,7 @@ class DanmakuManager private constructor(
         sourceAdvancedDanmakuList = null
         sourceCommandDanmakuList = emptyList()
         parsedSegments.clear()
+        retriedMissingAnchor = 0
         activeSegmentIndices = emptyList()
         specialDanmaku = ParsedDanmaku(emptyList(), emptyList())
         localSegmentPaths = emptyList()
@@ -1660,6 +1612,7 @@ class DanmakuManager private constructor(
         pendingTimelineResync = false
         
         // 清除现有弹幕
+        windowLoadJob?.cancel()
         controller?.stop()
         
         loadJob?.cancel()
@@ -1763,12 +1716,14 @@ class DanmakuManager private constructor(
         }
 
         if (!isCurrentSegmentWindowRequest(cid, requestGeneration, requestWindowGeneration)) return
+        // A failed prefetch is not an empty segment. Leave it eligible for a
+        // foreground fetch when the playback clock actually enters that segment.
         neighborResults.forEach { (index, parsed) ->
-            parsedSegments[index] = parsed ?: ParsedDanmaku(emptyList(), emptyList())
+            if (parsed != null) parsedSegments[index] = parsed
         }
         loadedSpecial?.let { specialDanmaku = it }
         parsedSegments.keys.retainAll(requestedSegments.toSet())
-        activeSegmentIndices = requestedSegments
+        if (loadedSpecial == null && neighborResults.none { it.second != null }) return
         applyParsedSegmentWindow(
             cid = cid,
             positionMs = positionMs,
@@ -1837,25 +1792,42 @@ class DanmakuManager private constructor(
                 return@withContext
             }
             isLoading = false
-            if (rebuild == null || !commitDanmakuCacheRebuild(rebuild, reason)) {
-                controller?.clear()
-                isPlaying = false
-                return@withContext
-            }
+            if (rebuild == null) return@withContext
+            val ctrl = controller
+            val sameTimeline = ctrl != null && timelineSyncedController === ctrl &&
+                !pendingTimelineResync && cachedDanmakuList != null
+            commitDanmakuCacheRebuild(rebuild, reason)
             val currentPositionMs = resolveDanmakuDataReadyPositionMs(
                 currentPlayerPositionMs = player?.currentPosition,
                 requestedPositionMs = positionMs,
             )
-            resyncDanmakuTimeline(
-                list = cachedDanmakuList.orEmpty(),
-                positionMs = currentPositionMs,
-                shouldPlay = shouldStartDanmakuOnDataReady(
-                    isPlaying = player?.isPlaying == true,
-                    playWhenReady = player?.playWhenReady == true
-                ),
-                invalidateView = true,
-                reason = reason
+            val shouldPlay = shouldStartDanmakuOnDataReady(
+                isPlaying = player?.isPlaying == true,
+                playWhenReady = player?.playWhenReady == true,
+                isBuffering = player?.playbackState == Player.STATE_BUFFERING
             )
+            if (sameTimeline) {
+                // Replace queued data, not render layers. The player clock may have
+                // moved while neighboring segments were in flight.
+                ctrl.replaceWindow(
+                    DanmakuWindow(
+                        anchorSegment = segmentIndexForPosition(currentPositionMs),
+                        segmentIndices = activeSegmentIndices,
+                        items = rebuild.visibleStandard
+                    ),
+                    currentPositionMs = currentPositionMs
+                )
+                softResyncDanmakuTimeline(currentPositionMs, shouldPlay, reason = reason)
+                if (isPlaying && syncJob?.isActive != true) startDriftSync()
+            } else {
+                resyncDanmakuTimeline(
+                    list = rebuild.visibleStandard,
+                    positionMs = currentPositionMs,
+                    shouldPlay = shouldPlay,
+                    invalidateView = true,
+                    reason = reason
+                )
+            }
         }
     }
 
@@ -1870,9 +1842,20 @@ class DanmakuManager private constructor(
         currentGeneration = loadGeneration
     ) && requestWindowGeneration == windowGeneration
 
-    private fun requestSegmentWindow(positionMs: Long, reason: String) {
-        if (cachedCid <= 0L || !shouldReplaceDanmakuWindow(activeSegmentIndices, positionMs, totalSegmentCount)) {
-            return
+    private fun requestSegmentWindow(
+        positionMs: Long,
+        reason: String,
+        allowMissingRetry: Boolean = false
+    ) {
+        if (cachedCid <= 0L) return
+        val anchor = segmentIndexForPosition(positionMs).coerceIn(1, totalSegmentCount)
+        if (!shouldReplaceDanmakuWindow(activeSegmentIndices, positionMs, totalSegmentCount)) {
+            if (!allowMissingRetry || isLocalSegmentSession || anchor in parsedSegments ||
+                retriedMissingAnchor == anchor
+            ) return
+            retriedMissingAnchor = anchor
+        } else {
+            retriedMissingAnchor = 0
         }
         windowLoadJob?.cancel()
         val requestCid = cachedCid
@@ -1950,7 +1933,7 @@ class DanmakuManager private constructor(
                 )
             }
             if (!isCurrentSegmentWindowRequest(expectedCid, requestGeneration, requestWindowGeneration)) return@launch
-            controller?.replaceMaskFrames(frames, positionMs)
+            controller?.replaceMaskFrames(frames, player?.currentPosition ?: positionMs)
         }
     }
 
@@ -1981,8 +1964,11 @@ class DanmakuManager private constructor(
         _advancedDanmakuFlow.value = emptyList()
         _commandDanmakuFlow.value = emptyList()
         parsedSegments.clear()
+        retriedMissingAnchor = 0
         activeSegmentIndices = emptyList()
         specialDanmaku = ParsedDanmaku(emptyList(), emptyList())
+        timelineSyncedController = null
+        pendingTimelineResync = false
         controller?.stop()
 
         loadJob = scope.launch {
@@ -2038,7 +2024,8 @@ class DanmakuManager private constructor(
                 positionMs = player?.currentPosition ?: 0L,
                 shouldPlay = shouldStartDanmakuOnDataReady(
                     isPlaying = player?.isPlaying == true,
-                    playWhenReady = player?.playWhenReady == true
+                    playWhenReady = player?.playWhenReady == true,
+                    isBuffering = player?.playbackState == Player.STATE_BUFFERING
                 ),
                 invalidateView = true,
                 reason = "show"
@@ -2079,6 +2066,7 @@ class DanmakuManager private constructor(
         cachedBvid = ""
         cachedDurationMs = 0L
         parsedSegments.clear()
+        retriedMissingAnchor = 0
         activeSegmentIndices = emptyList()
         specialDanmaku = ParsedDanmaku(emptyList(), emptyList())
         localSegmentPaths = emptyList()
@@ -2188,25 +2176,20 @@ class DanmakuManager private constructor(
                 hasData = cachedDanmakuList != null
             )
         ) {
-            DanmakuSyncAction.HardResync -> {
-                cachedDanmakuList?.let { list ->
-                    resyncDanmakuTimeline(
-                        list = list,
-                        positionMs = positionMs,
-                        shouldPlay = playWhenReady || player?.isPlaying == true,
-                        reason = "foreground_recovery"
-                    )
-                    Log.w(TAG, "🌅 Danmaku foreground recovery resynced at ${positionMs}ms")
+            DanmakuSyncAction.SoftResync -> {
+                if (controller != null && timelineSyncedController === controller && !pendingTimelineResync) {
+                    softResyncDanmakuTimeline(positionMs, shouldPlay = true, reason = "foreground_recovery")
+                    if (syncJob?.isActive != true) startDriftSync()
+                } else {
+                    reapplyCachedDanmakuToCurrentControllerIfNeeded(null, "foreground_attach")
                 }
             }
             DanmakuSyncAction.PauseOnly -> {
                 controller?.pause()
                 isPlaying = false
                 stopDriftSync()
-                Log.w(TAG, "🌅 Danmaku foreground recovery kept paused at end state")
             }
-            DanmakuSyncAction.None,
-            DanmakuSyncAction.SoftResync -> Unit
+            DanmakuSyncAction.None, DanmakuSyncAction.HardResync -> Unit
         }
     }
     
@@ -2422,6 +2405,7 @@ class DanmakuManager private constructor(
         cachedBvid = ""
         cachedDurationMs = 0L
         parsedSegments.clear()
+        retriedMissingAnchor = 0
         activeSegmentIndices = emptyList()
         specialDanmaku = ParsedDanmaku(emptyList(), emptyList())
         localSegmentPaths = emptyList()
