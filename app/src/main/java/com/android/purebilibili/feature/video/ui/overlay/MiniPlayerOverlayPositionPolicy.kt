@@ -172,3 +172,62 @@ internal fun resolveResizedMiniPlayerWidth(
     val projectedWidthDelta = (dragDeltaX + dragDeltaY * safeAspectRatio) / 2f
     return (currentWidthPx + projectedWidthDelta).coerceIn(minWidthPx, maxWidthPx)
 }
+
+internal enum class MiniPlayerEdgeStashSide { LEFT, RIGHT }
+
+internal const val MINI_PLAYER_FLING_PROJECTION_SECONDS = 0.22f
+internal const val MINI_PLAYER_MAX_RELEASE_VELOCITY_PX_PER_SEC = 4200f
+internal const val MINI_PLAYER_FLING_STASH_VELOCITY_DP_PER_SEC = 1350f
+private const val MINI_PLAYER_FLING_STASH_EDGE_PROXIMITY_MULTIPLIER = 1.5f
+private const val MINI_PLAYER_FLING_STASH_HORIZONTAL_DOMINANCE = 1.25f
+
+internal data class MiniPlayerReleaseDecision(
+    val targetX: Float,
+    val targetY: Float,
+    val stashSide: MiniPlayerEdgeStashSide?,
+)
+
+/** 滑行距离有上限。判断贴边快甩使用原始速度，避免高密度屏的触发阈值超过上限。 */
+internal fun resolveMiniPlayerReleaseTarget(
+    offsetX: Float,
+    offsetY: Float,
+    velocityXPxPerSec: Float,
+    velocityYPxPerSec: Float,
+    screenWidthPx: Float,
+    screenHeightPx: Float,
+    miniPlayerWidthPx: Float,
+    miniPlayerHeightPx: Float,
+    outerPaddingPx: Float,
+    topInsetPx: Float,
+    bottomInsetPx: Float,
+    edgeStashThresholdPx: Float,
+    flingStashVelocityPxPerSec: Float,
+): MiniPlayerReleaseDecision {
+    val vx = velocityXPxPerSec.takeIf { it.isFinite() } ?: 0f
+    val vy = velocityYPxPerSec.takeIf { it.isFinite() } ?: 0f
+    val limit = MINI_PLAYER_MAX_RELEASE_VELOCITY_PX_PER_SEC
+    val minX = outerPaddingPx
+    val maxX = (screenWidthPx - miniPlayerWidthPx - outerPaddingPx).coerceAtLeast(minX)
+    val proximity = edgeStashThresholdPx * MINI_PLAYER_FLING_STASH_EDGE_PROXIMITY_MULTIPLIER
+    val horizontal = abs(vx) >= abs(vy) * MINI_PLAYER_FLING_STASH_HORIZONTAL_DOMINANCE
+    val stash = when {
+        !horizontal || flingStashVelocityPxPerSec <= 0f -> null
+        offsetX <= minX + proximity && vx <= -flingStashVelocityPxPerSec -> MiniPlayerEdgeStashSide.LEFT
+        offsetX >= maxX - proximity && vx >= flingStashVelocityPxPerSec -> MiniPlayerEdgeStashSide.RIGHT
+        else -> null
+    }
+    val projectedX = offsetX + miniPlayerWidthPx / 2 + vx.coerceIn(-limit, limit) * MINI_PLAYER_FLING_PROJECTION_SECONDS
+    val projectedY = if (stash == null) offsetY + vy.coerceIn(-limit, limit) * MINI_PLAYER_FLING_PROJECTION_SECONDS else offsetY
+    val target = clampMiniPlayerOverlayOffset(
+        offsetX = if (projectedX < screenWidthPx / 2) minX else maxX,
+        offsetY = projectedY,
+        screenWidthPx = screenWidthPx,
+        screenHeightPx = screenHeightPx,
+        miniPlayerWidthPx = miniPlayerWidthPx,
+        miniPlayerHeightPx = miniPlayerHeightPx,
+        outerPaddingPx = outerPaddingPx,
+        topInsetPx = topInsetPx,
+        bottomInsetPx = bottomInsetPx
+    )
+    return MiniPlayerReleaseDecision(target.x, target.y, stash)
+}

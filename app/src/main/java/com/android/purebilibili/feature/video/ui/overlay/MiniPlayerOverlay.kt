@@ -30,7 +30,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -313,13 +316,33 @@ fun MiniPlayerOverlay(
         offsetY = clamped.y
     }
 
-    fun snapMiniPlayerToNearestHorizontalEdge() {
-        offsetX = if (offsetX < screenWidthPx / 2 - miniPlayerWidthPx / 2) {
-            paddingPx
-        } else {
-            screenWidthPx - miniPlayerWidthPx - paddingPx
+    fun releaseMiniPlayer(velocity: Velocity) {
+        val decision = resolveMiniPlayerReleaseTarget(
+            offsetX = offsetX,
+            offsetY = offsetY,
+            velocityXPxPerSec = velocity.x,
+            velocityYPxPerSec = velocity.y,
+            screenWidthPx = screenWidthPx,
+            screenHeightPx = screenHeightPx,
+            miniPlayerWidthPx = miniPlayerWidthPx,
+            miniPlayerHeightPx = miniPlayerHeightPx,
+            outerPaddingPx = paddingPx,
+            topInsetPx = dragTopInsetPx,
+            bottomInsetPx = dragBottomInsetPx,
+            edgeStashThresholdPx = with(density) { 28.dp.toPx() },
+            flingStashVelocityPxPerSec = MINI_PLAYER_FLING_STASH_VELOCITY_DP_PER_SEC * density.density
+        )
+        offsetX = decision.targetX
+        offsetY = decision.targetY
+        decision.stashSide?.let { side ->
+            stashSide = if (side == MiniPlayerEdgeStashSide.LEFT) {
+                com.android.purebilibili.core.util.CardPositionManager.CardHorizontalPosition.LEFT
+            } else {
+                com.android.purebilibili.core.util.CardPositionManager.CardHorizontalPosition.RIGHT
+            }
+            stashedOffsetY = offsetY
+            isStashed = true
         }
-        clampCurrentOffset()
     }
 
     LaunchedEffect(
@@ -333,12 +356,12 @@ fun MiniPlayerOverlay(
 
     val animatedOffsetX by animateFloatAsState(
         targetValue = targetOffsetX,
-        animationSpec = if (isDraggingPosition || isResizing) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = if (isDraggingPosition || isResizing) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy),
         label = "offsetX"
     )
     val animatedOffsetY by animateFloatAsState(
         targetValue = targetOffsetY,
-        animationSpec = if (isDraggingPosition || isResizing) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = if (isDraggingPosition || isResizing) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy),
         label = "offsetY"
     )
 
@@ -431,9 +454,11 @@ fun MiniPlayerOverlay(
                             .fillMaxSize()
                             .clip(RoundedCornerShape(shellVisual.cardCornerRadiusDp.dp))
                             //  视频区域：左右滑动调节进度（直播模式禁用）
-                            .pointerInput(miniPlayerManager.isLiveMode, miniPlayerWidthPx, duration, touchSlopPx) {
+                            .pointerInput(miniPlayerManager.isLiveMode, miniPlayerWidthPx, duration, touchSlopPx, screenWidthPx, screenHeightPx) {
+                                val dragVelocity = MiniPlayerDragVelocity()
                                 detectDragGestures(
                                     onDragStart = {
+                                        dragVelocity.reset()
                                         contentDragIntent = MiniPlayerContentDragIntent.UNDECIDED
                                         contentDragTotalX = 0f
                                         contentDragTotalY = 0f
@@ -461,7 +486,7 @@ fun MiniPlayerOverlay(
                                             }
                                             MiniPlayerContentDragIntent.MOVE -> {
                                                 isDraggingPosition = false
-                                                snapMiniPlayerToNearestHorizontalEdge()
+                                                releaseMiniPlayer(dragVelocity.release())
                                                 lastInteractionTime = System.currentTimeMillis()
                                             }
                                             MiniPlayerContentDragIntent.UNDECIDED -> Unit
@@ -482,6 +507,7 @@ fun MiniPlayerOverlay(
                                     },
                                     onDrag = { change, dragAmount ->
                                         change.consume()
+                                        dragVelocity.add(change.uptimeMillis, dragAmount)
                                         contentDragTotalX += dragAmount.x
                                         contentDragTotalY += dragAmount.y
                                         if (contentDragIntent == MiniPlayerContentDragIntent.UNDECIDED) {
@@ -540,16 +566,18 @@ fun MiniPlayerOverlay(
                         .fillMaxWidth()
                         .height(headerHeight)
                         .align(Alignment.TopCenter)
-                        .pointerInput(Unit) {
+                        .pointerInput(miniPlayerWidthPx, miniPlayerHeightPx, screenWidthPx, screenHeightPx) {
+                            val dragVelocity = MiniPlayerDragVelocity()
                             detectDragGestures(
                                 onDragStart = {
+                                    dragVelocity.reset()
                                     isDraggingPosition = true
                                     showControls = true
                                     lastInteractionTime = System.currentTimeMillis()
                                 },
                                 onDragEnd = {
                                     isDraggingPosition = false
-                                    snapMiniPlayerToNearestHorizontalEdge()
+                                    releaseMiniPlayer(dragVelocity.release())
                                     lastInteractionTime = System.currentTimeMillis()
                                 },
                                 onDragCancel = {
@@ -558,6 +586,7 @@ fun MiniPlayerOverlay(
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
+                                    dragVelocity.add(change.uptimeMillis, dragAmount)
                                     moveMiniPlayerBy(dragAmount.x, dragAmount.y)
                                 }
                             )
@@ -916,4 +945,26 @@ private fun formatMiniTime(ms: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return String.format("%d:%02d", minutes, seconds)
+}
+
+// 小窗本身会随手移动，使用累计位移而非窗口内坐标估算松手速度。
+private class MiniPlayerDragVelocity {
+    private val tracker = VelocityTracker()
+    private var travel = Offset.Zero
+    private var lastMove = 0L
+
+    fun reset() {
+        tracker.resetTracking()
+        travel = Offset.Zero
+        lastMove = 0L
+    }
+
+    fun add(time: Long, delta: Offset) {
+        travel += delta
+        lastMove = time
+        tracker.addPosition(time, travel)
+    }
+
+    fun release(): Velocity =
+        if (android.os.SystemClock.uptimeMillis() - lastMove > 100L) Velocity.Zero else tracker.calculateVelocity()
 }
